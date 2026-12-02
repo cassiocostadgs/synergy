@@ -20,6 +20,9 @@ export interface User {
 
 export interface Profile {
   hobby: string
+  /** Personal Map (PRD seção 3.2.6): visível para as pessoas dos times de quem preencheu. */
+  favoriteSong: string
+  favoriteArtist: string
   xp: number
   level: number
 }

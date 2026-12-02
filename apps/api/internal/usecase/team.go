@@ -554,27 +554,39 @@ func (uc *TeamUseCase) timesQueGere(
 	if !actor.IsAdmin() && actor.Role != domain.RoleGestor {
 		return nil, domain.Forbidden("você não tem acesso ao Radar")
 	}
+	return timesAtivosGeridos(ctx, uc.teams, uc.members, actor)
+}
 
+// timesAtivosGeridos é a regra de "quais times esta pessoa gere", comum ao
+// Radar e ao painel do Brackets: o Admin, todos os ativos; os demais, os ativos
+// em que exercem papel de gestão (Principal ou Apoio). Participar como
+// colaborador não basta (RN2). Não checa o papel global — isso fica com quem
+// chama, que sabe qual mensagem dar.
+func timesAtivosGeridos(
+	ctx context.Context,
+	teams domain.TeamRepository,
+	members domain.TeamMemberRepository,
+	actor domain.Actor,
+) ([]domain.Team, error) {
 	if actor.IsAdmin() {
-		todos, err := uc.teams.List(ctx)
+		todos, err := teams.List(ctx)
 		if err != nil {
 			return nil, err
 		}
 		return apenasAtivos(todos), nil
 	}
 
-	doUsuario, err := uc.teams.ListByUser(ctx, actor.UserID)
+	doUsuario, err := teams.ListByUser(ctx, actor.UserID)
 	if err != nil {
 		return nil, err
 	}
-	papeis, err := uc.members.ListRolesByUser(ctx, actor.UserID)
+	papeis, err := members.ListRolesByUser(ctx, actor.UserID)
 	if err != nil {
 		return nil, err
 	}
 
 	geridos := make([]domain.Team, 0, len(doUsuario))
 	for _, time := range apenasAtivos(doUsuario) {
-		// Participar não basta: o Radar é de quem gere (RN2).
 		if papeis[time.ID].IsManager() {
 			geridos = append(geridos, time)
 		}

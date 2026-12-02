@@ -9,15 +9,17 @@ em Playwright (`apps/e2e`).
 | Módulo | PRD |
 | :--- | :--- |
 | Times e membros, com RBAC e as regras de liderança (RN1/RN2) | 3.1 |
-| Sorteio de Temas e Brackets — dinâmicas sem persistência | 3.2.1 e 3.2.2 |
+| Sorteio de Temas — dinâmica sem persistência | 3.2.1 |
+| Brackets — chaves gravadas por quem gere, retomada ao recarregar e painel com histórico e nuvem de assuntos | 3.2.2 e 3.2.5 |
 | Moving Motivators, com revisão a cada 90 dias | 3.2.3 |
 | Radar do Time — agregado e mapa de calor individual | 3.2.4 |
+| Conheça o Time (Personal Map) — hobby, música e banda visíveis ao time | 3.2.6 |
 | Autogestão de conta: dados próprios e troca de senha | 3.3 |
 | Gestão de acessos pelo Admin: papel, senha de terceiros e inativação | 3.4.1 a 3.4.3 |
 | Login com SSO da Microsoft (Entra ID), opcional | 3.4.4 |
 
 Fora do MVP: **Metas**, **Dashboard / Behavioral Insights**, as demais práticas do
-Management 3.0 (Kudo Box, Niko-Niko, Personal Map), o papel **Auditor** e as regras de
+Management 3.0 (Kudo Box e Niko-Niko), o papel **Auditor** e as regras de
 **gamificação** — `xp` e `level` existem no banco, nunca são alterados e por isso não
 aparecem na interface. A lista completa, com o motivo de cada descarte, está em `PRD.md`,
 seção 5.
@@ -495,7 +497,7 @@ handler  →  usecase  →  domain  ←  repository
 | POST | `/api/v1/auth/login` | público |
 | POST | `/api/v1/auth/microsoft` | público — troca o ID token do Entra pela sessão do Synergy (seção 4) |
 | GET | `/api/v1/me` | autenticado |
-| PATCH | `/api/v1/me` | autenticado — edita nome e hobby próprios |
+| PATCH | `/api/v1/me` | autenticado — edita nome, hobby, música e banda próprios (música e banda ausentes = mantidas) |
 | PATCH | `/api/v1/me/password` | autenticado — troca a própria senha (exige a atual) |
 | GET | `/api/v1/me/motivators` | autenticado — Moving Motivators próprio |
 | PUT | `/api/v1/me/motivators` | autenticado — substitui a ordenação dos 10 motivadores |
@@ -511,6 +513,14 @@ handler  →  usecase  →  domain  ←  repository
 | POST | `/api/v1/teams/{teamId}/archive` | Gestores do time / Admin |
 | GET | `/api/v1/teams/motivators` | Admin, Gestor — Radar consolidado dos times que a pessoa gere |
 | GET | `/api/v1/teams/{teamId}/motivators` | Gestores do time / Admin — Radar agregado |
+| GET | `/api/v1/teams/personal-map` | autenticado — Conheça o Time de todos os times ativos da pessoa (Admin: todos) |
+| GET | `/api/v1/teams/{teamId}/personal-map` | membros do time / Admin — Conheça o Time de um time |
+| GET | `/api/v1/teams/brackets/dashboard` | Admin, Gestor — painel do Brackets dos times que a pessoa gere (cada chave conta uma vez) |
+| GET | `/api/v1/teams/{teamId}/brackets/dashboard` | Gestores do time / Admin — painel do Brackets do time; `?period=` aceita `30`, `90` (padrão) ou `all` |
+| POST | `/api/v1/brackets` | Admin, Gestor — registra uma chave para times que a pessoa gere |
+| GET | `/api/v1/brackets/open` | autenticado — última chave aberta de quem conduz (204 se não houver) |
+| GET | `/api/v1/brackets/{bracketId}` | quem conduziu, Gestores dos times da chave, Admin |
+| PUT | `/api/v1/brackets/{bracketId}/choices` | quem conduziu — substitui as escolhas; campeão calculado no servidor |
 | GET | `/api/v1/teams/{teamId}/members` | membros do time / Admin |
 | POST | `/api/v1/teams/{teamId}/members` | Gestores do time / Admin |
 | PATCH | `/api/v1/teams/{teamId}/members/{userId}` | Gestores do time / Admin |

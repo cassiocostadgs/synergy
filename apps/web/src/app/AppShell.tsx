@@ -20,6 +20,8 @@ const NAV_ITEMS: NavItem[] = [
   { to: '/usuarios', label: 'Usuários', icon: 'badge', roles: ['ADMIN', 'GESTOR'] },
   // Radar expõe dado agregado de motivação do time: Colaborador não acessa.
   { to: '/radar', label: 'Radar', icon: 'radar', roles: ['ADMIN', 'GESTOR'] },
+  // Aberto a todos: o que cada um vê é recortado pelo vínculo com o time, na API.
+  { to: '/conheca-o-time', label: 'Conheça o Time', icon: 'diversity_3' },
   { to: '/sorteio', label: 'Sorteio', icon: 'casino' },
   { to: '/brackets', label: 'Brackets', icon: 'emoji_events' },
 ]

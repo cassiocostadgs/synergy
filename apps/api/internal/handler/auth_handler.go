@@ -96,8 +96,10 @@ func (h *AuthHandler) UpdateMe(w http.ResponseWriter, r *http.Request) {
 	}
 
 	out, err := h.auth.UpdateMe(r.Context(), actor, usecase.UpdateMeInput{
-		Name:  req.Name,
-		Hobby: req.Hobby,
+		Name:           req.Name,
+		Hobby:          req.Hobby,
+		FavoriteSong:   req.FavoriteSong,
+		FavoriteArtist: req.FavoriteArtist,
 	})
 	if err != nil {
 		respondError(w, err)

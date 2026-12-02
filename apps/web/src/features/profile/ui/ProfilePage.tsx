@@ -94,6 +94,8 @@ function FormDados() {
   const { me, refresh } = useAuth()
   const [name, setName] = useState(me?.user.name ?? '')
   const [hobby, setHobby] = useState(me?.profile.hobby ?? '')
+  const [musica, setMusica] = useState(me?.profile.favoriteSong ?? '')
+  const [banda, setBanda] = useState(me?.profile.favoriteArtist ?? '')
   const [erro, setErro] = useState<string | null>(null)
   const [salvo, setSalvo] = useState(false)
   const [salvando, setSalvando] = useState(false)
@@ -102,11 +104,17 @@ function FormDados() {
   useEffect(() => {
     setName(me?.user.name ?? '')
     setHobby(me?.profile.hobby ?? '')
-  }, [me?.user.name, me?.profile.hobby])
+    setMusica(me?.profile.favoriteSong ?? '')
+    setBanda(me?.profile.favoriteArtist ?? '')
+  }, [me?.user.name, me?.profile.hobby, me?.profile.favoriteSong, me?.profile.favoriteArtist])
 
   if (!me) return null
 
-  const alterado = name !== me.user.name || hobby !== me.profile.hobby
+  const alterado =
+    name !== me.user.name ||
+    hobby !== me.profile.hobby ||
+    musica !== (me.profile.favoriteSong ?? '') ||
+    banda !== (me.profile.favoriteArtist ?? '')
 
   async function handleSubmit(event: FormEvent) {
     event.preventDefault()
@@ -114,7 +122,7 @@ function FormDados() {
     setSalvo(false)
     setSalvando(true)
     try {
-      await authApi.updateMe({ name, hobby })
+      await authApi.updateMe({ name, hobby, favoriteSong: musica, favoriteArtist: banda })
       await refresh()
       setSalvo(true)
     } catch (err) {
@@ -142,7 +150,29 @@ function FormDados() {
           hint="Opcional — ajuda o time a te conhecer"
           onChange={(event) => setHobby(event.target.value)}
         />
+        <Input
+          label="Música preferida"
+          maxLength={120}
+          value={musica}
+          placeholder="Aquela que não sai da cabeça"
+          hint="Opcional"
+          onChange={(event) => setMusica(event.target.value)}
+        />
+        <Input
+          label="Banda ou artista preferido"
+          maxLength={120}
+          value={banda}
+          placeholder="Quem você ouviria o dia inteiro"
+          hint="Opcional"
+          onChange={(event) => setBanda(event.target.value)}
+        />
       </div>
+
+      {/* Transparência antes de preencher: estes campos não são privados. */}
+      <p className="flex items-center gap-1.5 text-xs text-content-muted">
+        <Icon name="groups" className="text-[15px]" />
+        Hobby, música e banda ficam visíveis para as pessoas dos seus times, em Conheça o Time.
+      </p>
 
       <p className="flex items-center gap-1.5 text-xs text-content-muted">
         <Icon name="lock" className="text-[15px]" />

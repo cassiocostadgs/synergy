@@ -6,8 +6,10 @@ import { entrarComo } from '../../src/sessao'
 /**
  * Sorteio de Temas e Brackets (PRD 3.2.1 e 3.2.2).
  *
- * Nada aqui toca o banco: as duas dinâmicas vivem no navegador e são
- * descartadas ao sair da tela. É o que permite testá-las à vontade.
+ * Nada aqui toca o banco. O Sorteio vive só no navegador; o Brackets é gravado
+ * para Gestor e Admin (PRD 3.2.2), por isso os jogos aqui rodam como
+ * Colaborador, cuja chave continua só de tela. O teste da Gestora não cria
+ * chave. Quem grava está em com-residuo/brackets.spec.ts.
  */
 
 test.describe('Sorteio de temas', () => {
@@ -115,5 +117,32 @@ test.describe('Brackets', () => {
     await page.getByRole('button', { name: 'Criar chaveamento' }).click()
 
     await expect(page.getByText(/informe o tema/i)).toBeVisible()
+  })
+})
+
+test.describe('Brackets com registro (PRD 3.2.2 e 3.2.5)', () => {
+  test('o Colaborador joga sem escolher time e não vê o painel', async ({ page }) => {
+    await entrarComo(page, USUARIOS.colaborador, '/brackets')
+
+    await expect(page.getByText('Para quais times')).toHaveCount(0)
+    await expect(page.getByRole('link', { name: /Painel do Brackets/ })).toHaveCount(0)
+
+    // A rota do painel é protegida, não só escondida.
+    await page.goto('/brackets/painel')
+    await expect(page).not.toHaveURL(/\/brackets\/painel$/)
+  })
+
+  test('a Gestora escolhe os times e chega ao painel', async ({ page }) => {
+    await entrarComo(page, USUARIOS.gestora, '/brackets')
+
+    // Uma chave aberta seria retomada; "Nova chave" volta ao formulário sem gravar.
+    const novaChave = page.getByRole('button', { name: 'Nova chave' })
+    if (await novaChave.isVisible()) await novaChave.click()
+
+    await expect(page.getByText('Para quais times')).toBeVisible()
+    await page.getByRole('link', { name: /Painel do Brackets/ }).click()
+
+    await expect(page).toHaveURL(/\/brackets\/painel$/)
+    await expect(page.getByRole('heading', { level: 1 })).toHaveText('Painel do Brackets')
   })
 })

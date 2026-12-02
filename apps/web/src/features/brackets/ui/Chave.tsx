@@ -12,7 +12,8 @@ export function Chave({
   onEscolher,
 }: {
   rodadas: Partida[][]
-  onEscolher: (partidaId: string, participante: string) => void
+  /** Ausente = modo leitura (histórico do painel): nenhum lado é clicável. */
+  onEscolher?: (partidaId: string, participante: string) => void
 }) {
   return (
     <div className="overflow-x-auto pb-2">
@@ -39,7 +40,8 @@ function CartaoDePartida({
   onEscolher,
 }: {
   partida: Partida
-  onEscolher: (partidaId: string, participante: string) => void
+  /** Ausente = modo leitura (histórico do painel): nenhum lado é clicável. */
+  onEscolher?: (partidaId: string, participante: string) => void
 }) {
   if (partida.bye) {
     const quemPassa = partida.a ?? partida.b
@@ -70,7 +72,8 @@ function LadoDaPartida({
 }: {
   partida: Partida
   lado: string | null
-  onEscolher: (partidaId: string, participante: string) => void
+  /** Ausente = modo leitura (histórico do painel): nenhum lado é clicável. */
+  onEscolher?: (partidaId: string, participante: string) => void
 }) {
   // Rodada seguinte com a partida anterior ainda em aberto.
   if (lado === null) {
@@ -85,17 +88,17 @@ function LadoDaPartida({
   return (
     <button
       type="button"
-      onClick={() => onEscolher(partida.id, lado)}
-      disabled={!partida.pronta}
+      onClick={() => onEscolher?.(partida.id, lado)}
+      disabled={!partida.pronta || !onEscolher}
       aria-pressed={venceu}
       className={cx(
         'flex w-full items-center gap-2 px-3 py-2.5 text-left text-sm transition-colors',
-        'disabled:cursor-not-allowed',
+        'disabled:cursor-default',
         venceu
           ? 'bg-primary-soft font-semibold text-primary'
           : decidida
-            ? 'text-content-muted hover:bg-surface-container-high'
-            : 'text-content hover:bg-surface-container-high',
+            ? 'text-content-muted enabled:hover:bg-surface-container-high'
+            : 'text-content enabled:hover:bg-surface-container-high',
       )}
     >
       <span className="flex-1 truncate">{lado}</span>

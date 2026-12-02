@@ -89,6 +89,48 @@ export interface Radar extends RadarBase {
   team: { id: string; name: string }
 }
 
+/** Card de uma pessoa no Personal Map (PRD seção 3.2.6). */
+export interface PessoaDoMapa {
+  userId: string
+  name: string
+  hobby: string
+  favoriteSong: string
+  favoriteArtist: string
+  teams: Array<{ id: string; name: string }>
+}
+
+export interface PersonalMap {
+  teams: Array<{ id: string; name: string }>
+  people: PessoaDoMapa[]
+}
+
+/** Chave registrada do Brackets (PRD seção 3.2.2). */
+export interface ChaveRegistrada {
+  id: string
+  theme: string
+  options: string[]
+  choices: Record<string, string>
+  champion?: string
+  runnerUp?: string
+  teamIds: string[]
+  finishedAt?: string
+}
+
+/** Painel do Brackets (PRD seção 3.2.5) — só o que os testes usam. */
+export interface PainelBrackets {
+  teams: Array<{ id: string; name: string }>
+  period: string
+  total: number
+  finished: number
+  completionRate: number
+  lastFinished: { id: string; theme: string; champion?: string } | null
+  weeks: Array<{ start: string; brackets: number; finished: number }>
+  cloudAvailable: boolean
+  cloudMinFinished: number
+  cloud: Array<{ word: string; count: number }>
+  history: Array<{ id: string; theme: string; champion?: string }>
+}
+
 /** Radar de todos os times que a pessoa gere, somados pelo servidor. */
 export interface RadarConsolidado extends RadarBase {
   teams: Array<{ id: string; name: string }>
@@ -115,6 +157,23 @@ export const api = {
   radar: (token: string, timeId: string) => chamar<Radar>(`/teams/${timeId}/motivators`, { token }),
 
   radarConsolidado: (token: string) => chamar<RadarConsolidado>('/teams/motivators', { token }),
+
+  personalMap: (token: string, timeId: string) =>
+    chamar<PersonalMap>(`/teams/${timeId}/personal-map`, { token }),
+
+  personalMapConsolidado: (token: string) => chamar<PersonalMap>('/teams/personal-map', { token }),
+
+  criarChave: (token: string, corpo: { theme: string; options: string[]; teamIds: string[] }) =>
+    chamar<ChaveRegistrada>('/brackets', { metodo: 'POST', corpo, token }),
+
+  /** `undefined` quando não há chave aberta (204). */
+  chaveAberta: (token: string) => chamar<ChaveRegistrada | undefined>('/brackets/open', { token }),
+
+  painelBrackets: (token: string, timeId: string, periodo = '90') =>
+    chamar<PainelBrackets>(`/teams/${timeId}/brackets/dashboard?period=${periodo}`, { token }),
+
+  painelBracketsConsolidado: (token: string, periodo = '90') =>
+    chamar<PainelBrackets>(`/teams/brackets/dashboard?period=${periodo}`, { token }),
 
   criarTime: (token: string, nome: string) =>
     chamar<TimeResumo>('/teams', { metodo: 'POST', corpo: { name: nome }, token }),

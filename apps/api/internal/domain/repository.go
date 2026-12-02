@@ -2,6 +2,7 @@ package domain
 
 import (
 	"context"
+	"time"
 
 	"github.com/google/uuid"
 )
@@ -33,8 +34,13 @@ type UserRepository interface {
 // ProfileRepository abstrai a persistência do perfil/gamificação.
 type ProfileRepository interface {
 	FindByUserID(ctx context.Context, userID uuid.UUID) (*Profile, error)
-	// UpdateHobby grava o hobby do perfil; string vazia limpa o campo.
-	UpdateHobby(ctx context.Context, userID uuid.UUID, hobby string) error
+	// UpdatePersonalInfo grava hobby, música e banda do perfil; string vazia
+	// limpa o campo.
+	UpdatePersonalInfo(ctx context.Context, userID uuid.UUID, info PersonalInfo) error
+	// ListPersonalMap devolve as pessoas ATIVAS dos times informados, uma linha
+	// por vínculo (quem está em dois times aparece duas vezes). Inativos ficam
+	// de fora já na consulta.
+	ListPersonalMap(ctx context.Context, teamIDs []uuid.UUID) ([]PersonalMapEntry, error)
 }
 
 // TeamRepository abstrai a persistência de times.
@@ -72,4 +78,22 @@ type TeamMemberRepository interface {
 	// (Principal ou Apoio) em algum time ativo. Usado para impedir que ele seja
 	// rebaixado a Colaborador global enquanto gere um time.
 	ManagesActiveTeam(ctx context.Context, userID uuid.UUID) (bool, error)
+}
+
+// BracketRepository abstrai a persistência das chaves do Brackets (PRD seção
+// 3.2.2).
+type BracketRepository interface {
+	// Create grava a chave e os times dela na mesma transação.
+	Create(ctx context.Context, session *BracketSession) error
+	// FindByID devolve a chave com os times; NotFound se não existir.
+	FindByID(ctx context.Context, id uuid.UUID) (*BracketSession, error)
+	// FindOpenByCreator devolve a chave aberta mais recente de quem conduz, ou
+	// NotFound.
+	FindOpenByCreator(ctx context.Context, userID uuid.UUID) (*BracketSession, error)
+	// UpdateResult grava escolhas, campeão, vice e conclusão.
+	UpdateResult(ctx context.Context, session *BracketSession) error
+	// ListByTeams devolve as chaves ligadas a QUALQUER dos times, cada uma uma
+	// vez, criadas a partir de `desde` (zero = todas), da mais recente para a
+	// mais antiga.
+	ListByTeams(ctx context.Context, teamIDs []uuid.UUID, desde time.Time) ([]BracketSession, error)
 }

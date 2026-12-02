@@ -31,7 +31,12 @@ export const authApi = {
   me: () => apiFetch<Me>('/me'),
 
   /** O usuário edita os próprios dados. E-mail e papel não são editáveis. */
-  updateMe: (input: { name: string; hobby: string }) =>
+  updateMe: (input: {
+    name: string
+    hobby: string
+    favoriteSong?: string
+    favoriteArtist?: string
+  }) =>
     apiFetch<Me>('/me', { method: 'PATCH', body: input }),
 
   /** Troca da própria senha, exigindo a atual. */

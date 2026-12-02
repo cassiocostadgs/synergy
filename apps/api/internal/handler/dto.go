@@ -3,6 +3,8 @@ package handler
 import (
 	"time"
 
+	"github.com/google/uuid"
+
 	"github.com/db1group/synergy/apps/api/internal/domain"
 	"github.com/db1group/synergy/apps/api/internal/usecase"
 )
@@ -21,6 +23,9 @@ type loginMicrosoftRequest struct {
 type updateMeRequest struct {
 	Name  string `json:"name"`
 	Hobby string `json:"hobby"`
+	// Ausentes no JSON = manter o que está gravado (ver usecase.UpdateMeInput).
+	FavoriteSong   *string `json:"favoriteSong"`
+	FavoriteArtist *string `json:"favoriteArtist"`
 }
 
 type changePasswordRequest struct {
@@ -87,9 +92,33 @@ type userResponse struct {
 }
 
 type profileResponse struct {
-	Hobby string `json:"hobby"`
-	XP    int    `json:"xp"`
-	Level int    `json:"level"`
+	Hobby          string `json:"hobby"`
+	FavoriteSong   string `json:"favoriteSong"`
+	FavoriteArtist string `json:"favoriteArtist"`
+	XP             int    `json:"xp"`
+	Level          int    `json:"level"`
+}
+
+// personalMapTeamResponse é a referência mínima a um time no Personal Map.
+type personalMapTeamResponse struct {
+	ID   string `json:"id"`
+	Name string `json:"name"`
+}
+
+// personalMapPersonResponse é o card de uma pessoa. Sem e-mail nem papel: esta
+// resposta chega a qualquer colega de time (PRD seção 3.2.6).
+type personalMapPersonResponse struct {
+	UserID         string                    `json:"userId"`
+	Name           string                    `json:"name"`
+	Hobby          string                    `json:"hobby"`
+	FavoriteSong   string                    `json:"favoriteSong"`
+	FavoriteArtist string                    `json:"favoriteArtist"`
+	Teams          []personalMapTeamResponse `json:"teams"`
+}
+
+type personalMapResponse struct {
+	Teams  []personalMapTeamResponse   `json:"teams"`
+	People []personalMapPersonResponse `json:"people"`
 }
 
 type meResponse struct {
@@ -212,11 +241,36 @@ func toMeResponse(out *usecase.MeOutput) meResponse {
 	return meResponse{
 		User: toUserResponse(out.User),
 		Profile: profileResponse{
-			Hobby: out.Profile.Hobby,
-			XP:    out.Profile.XP,
-			Level: out.Profile.Level,
+			Hobby:          out.Profile.Hobby,
+			FavoriteSong:   out.Profile.FavoriteSong,
+			FavoriteArtist: out.Profile.FavoriteArtist,
+			XP:             out.Profile.XP,
+			Level:          out.Profile.Level,
 		},
 	}
+}
+
+func toPersonalMapTeams(times []domain.Team) []personalMapTeamResponse {
+	out := make([]personalMapTeamResponse, 0, len(times))
+	for _, time := range times {
+		out = append(out, personalMapTeamResponse{ID: time.ID.String(), Name: time.Name})
+	}
+	return out
+}
+
+func toPersonalMapResponse(mapa *usecase.MapaDoTime) personalMapResponse {
+	pessoas := make([]personalMapPersonResponse, 0, len(mapa.Pessoas))
+	for _, pessoa := range mapa.Pessoas {
+		pessoas = append(pessoas, personalMapPersonResponse{
+			UserID:         pessoa.UserID.String(),
+			Name:           pessoa.Nome,
+			Hobby:          pessoa.Hobby,
+			FavoriteSong:   pessoa.FavoriteSong,
+			FavoriteArtist: pessoa.FavoriteArtist,
+			Teams:          toPersonalMapTeams(pessoa.Times),
+		})
+	}
+	return personalMapResponse{Teams: toPersonalMapTeams(mapa.Times), People: pessoas}
 }
 
 func toMotivatorRankingResponse(
@@ -364,4 +418,182 @@ func toMemberResponses(members []domain.TeamMemberView) []memberResponse {
 		})
 	}
 	return out
+}
+
+// --- Brackets (PRD seções 3.2.2 e 3.2.5) ---
+
+type createBracketRequest struct {
+	Theme string `json:"theme"`
+	// Options na ordem da primeira rodada, já embaralhada pelo cliente.
+	Options []string `json:"options"`
+	TeamIDs []string `json:"teamIds"`
+}
+
+type saveBracketChoicesRequest struct {
+	// Choices mapeia o id da partida ("r0-p0") ao vencedor escolhido.
+	Choices map[string]string `json:"choices"`
+}
+
+type bracketCreatorResponse struct {
+	ID   string `json:"id"`
+	Name string `json:"name"`
+}
+
+type bracketResponse struct {
+	ID         string                 `json:"id"`
+	Theme      string                 `json:"theme"`
+	Options    []string               `json:"options"`
+	Choices    map[string]string      `json:"choices"`
+	Champion   string                 `json:"champion,omitempty"`
+	RunnerUp   string                 `json:"runnerUp,omitempty"`
+	TeamIDs    []string               `json:"teamIds"`
+	CreatedBy  bracketCreatorResponse `json:"createdBy"`
+	CreatedAt  time.Time              `json:"createdAt"`
+	UpdatedAt  time.Time              `json:"updatedAt"`
+	FinishedAt *time.Time             `json:"finishedAt,omitempty"`
+}
+
+// bracketSummaryResponse é a linha do histórico: sem opções nem escolhas, que
+// vêm só ao abrir a chave.
+type bracketSummaryResponse struct {
+	ID         string                    `json:"id"`
+	Theme      string                    `json:"theme"`
+	Champion   string                    `json:"champion,omitempty"`
+	RunnerUp   string                    `json:"runnerUp,omitempty"`
+	Teams      []personalMapTeamResponse `json:"teams"`
+	CreatedBy  bracketCreatorResponse    `json:"createdBy"`
+	CreatedAt  time.Time                 `json:"createdAt"`
+	FinishedAt *time.Time                `json:"finishedAt,omitempty"`
+}
+
+type bracketWeekResponse struct {
+	Start    time.Time `json:"start"`
+	Brackets int       `json:"brackets"`
+	Finished int       `json:"finished"`
+}
+
+type bracketWordResponse struct {
+	Word  string `json:"word"`
+	Count int    `json:"count"`
+}
+
+type bracketRecurrenceResponse struct {
+	Text   string    `json:"text"`
+	Count  int       `json:"count"`
+	LastAt time.Time `json:"lastAt"`
+}
+
+type bracketDashboardResponse struct {
+	Teams                  []personalMapTeamResponse   `json:"teams"`
+	Period                 string                      `json:"period"`
+	Total                  int                         `json:"total"`
+	Finished               int                         `json:"finished"`
+	CompletionRate         float64                     `json:"completionRate"`
+	AverageDurationSeconds int64                       `json:"averageDurationSeconds"`
+	LastFinished           *bracketSummaryResponse     `json:"lastFinished"`
+	Weeks                  []bracketWeekResponse       `json:"weeks"`
+	CloudAvailable         bool                        `json:"cloudAvailable"`
+	CloudMinFinished       int                         `json:"cloudMinFinished"`
+	Cloud                  []bracketWordResponse       `json:"cloud"`
+	RecurringChampions     []bracketRecurrenceResponse `json:"recurringChampions"`
+	RecurringThemes        []bracketRecurrenceResponse `json:"recurringThemes"`
+	History                []bracketSummaryResponse    `json:"history"`
+}
+
+func toBracketResponse(session *domain.BracketSession) bracketResponse {
+	teamIDs := make([]string, 0, len(session.TeamIDs))
+	for _, id := range session.TeamIDs {
+		teamIDs = append(teamIDs, id.String())
+	}
+	escolhas := session.Escolhas
+	if escolhas == nil {
+		escolhas = map[string]string{}
+	}
+	return bracketResponse{
+		ID:         session.ID.String(),
+		Theme:      session.Tema,
+		Options:    session.Opcoes,
+		Choices:    escolhas,
+		Champion:   session.Campeao,
+		RunnerUp:   session.Vice,
+		TeamIDs:    teamIDs,
+		CreatedBy:  bracketCreatorResponse{ID: session.CreatedBy.String(), Name: session.CreatorName},
+		CreatedAt:  session.CreatedAt,
+		UpdatedAt:  session.UpdatedAt,
+		FinishedAt: session.FinishedAt,
+	}
+}
+
+// toBracketSummary traz só os times do recorte: um time ligado à chave, mas
+// fora do que a pessoa gere, não deve ter o nome revelado.
+func toBracketSummary(session *domain.BracketSession, nomes map[uuid.UUID]string) bracketSummaryResponse {
+	times := []personalMapTeamResponse{}
+	for _, id := range session.TeamIDs {
+		if nome, ok := nomes[id]; ok {
+			times = append(times, personalMapTeamResponse{ID: id.String(), Name: nome})
+		}
+	}
+	return bracketSummaryResponse{
+		ID:         session.ID.String(),
+		Theme:      session.Tema,
+		Champion:   session.Campeao,
+		RunnerUp:   session.Vice,
+		Teams:      times,
+		CreatedBy:  bracketCreatorResponse{ID: session.CreatedBy.String(), Name: session.CreatorName},
+		CreatedAt:  session.CreatedAt,
+		FinishedAt: session.FinishedAt,
+	}
+}
+
+func toRecurrences(itens []domain.Recorrencia) []bracketRecurrenceResponse {
+	out := make([]bracketRecurrenceResponse, 0, len(itens))
+	for _, item := range itens {
+		out = append(out, bracketRecurrenceResponse{Text: item.Texto, Count: item.Ocorrencias, LastAt: item.UltimaVez})
+	}
+	return out
+}
+
+func toBracketDashboardResponse(painel *usecase.PainelDoBrackets) bracketDashboardResponse {
+	nomes := make(map[uuid.UUID]string, len(painel.Times))
+	for _, time := range painel.Times {
+		nomes[time.ID] = time.Name
+	}
+
+	semanas := make([]bracketWeekResponse, 0, len(painel.Semanas))
+	for _, semana := range painel.Semanas {
+		semanas = append(semanas, bracketWeekResponse{Start: semana.Inicio, Brackets: semana.Chaves, Finished: semana.Concluidas})
+	}
+
+	nuvem := make([]bracketWordResponse, 0, len(painel.Nuvem))
+	for _, palavra := range painel.Nuvem {
+		nuvem = append(nuvem, bracketWordResponse{Word: palavra.Palavra, Count: palavra.Ocorrencias})
+	}
+
+	historico := make([]bracketSummaryResponse, 0, len(painel.Historico))
+	for i := range painel.Historico {
+		historico = append(historico, toBracketSummary(&painel.Historico[i], nomes))
+	}
+
+	var ultima *bracketSummaryResponse
+	if painel.UltimaConcluida != nil {
+		resumo := toBracketSummary(painel.UltimaConcluida, nomes)
+		ultima = &resumo
+	}
+
+	return bracketDashboardResponse{
+		Teams:                  toPersonalMapTeams(painel.Times),
+		Period:                 string(painel.Periodo),
+		Total:                  painel.Total,
+		Finished:               painel.Concluidas,
+		CompletionRate:         painel.TaxaConclusao,
+		AverageDurationSeconds: int64(painel.DuracaoMedia.Seconds()),
+		LastFinished:           ultima,
+		Weeks:                  semanas,
+		CloudAvailable:         painel.NuvemDisponivel,
+		CloudMinFinished:       domain.MinConcluidasParaNuvem,
+		Cloud:                  nuvem,
+		RecurringChampions:     toRecurrences(painel.CampeoesRecorrentes),
+		RecurringThemes:        toRecurrences(painel.TemasRecorrentes),
+		History:                historico,
+	}
 }

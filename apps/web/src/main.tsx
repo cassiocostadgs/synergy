@@ -6,7 +6,9 @@ import { AppShell } from '@/app/AppShell'
 import { RequireAuth, RequireRole } from '@/app/guards'
 import { AuthProvider } from '@/features/auth/hooks/useAuth'
 import { BracketsPage } from '@/features/brackets/ui/BracketsPage'
+import { PainelBracketsPage } from '@/features/brackets/ui/PainelBracketsPage'
 import { LoginPage } from '@/features/auth/ui/LoginPage'
+import { PersonalMapPage } from '@/features/personal-map/ui/PersonalMapPage'
 import { ProfilePage } from '@/features/profile/ui/ProfilePage'
 import { RadarPage } from '@/features/radar/ui/RadarPage'
 import { SorteioPage } from '@/features/sorteio/ui/SorteioPage'
@@ -51,8 +53,18 @@ createRoot(document.getElementById('root')!).render(
               }
             />
             <Route path="/perfil" element={<ProfilePage />} />
+            <Route path="/conheca-o-time" element={<PersonalMapPage />} />
             <Route path="/sorteio" element={<SorteioPage />} />
             <Route path="/brackets" element={<BracketsPage />} />
+            {/* Painel do Brackets: mesma regra do Radar (PRD seção 3.2.5). */}
+            <Route
+              path="/brackets/painel"
+              element={
+                <RequireRole roles={['ADMIN', 'GESTOR']}>
+                  <PainelBracketsPage />
+                </RequireRole>
+              }
+            />
           </Route>
 
           <Route path="*" element={<Navigate to="/times" replace />} />

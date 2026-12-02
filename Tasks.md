@@ -157,7 +157,7 @@ aderência, é removida. Por isso nasceu sem persistência — a remoção não 
 - [x] Verificado por script independente sobre o módulo real: 11 tamanhos de chave (2 a 16), torneio completo para 8 tamanhos com a propriedade **nº de opções − 1 cliques**, o caso de invalidação em cascata e 8 casos de borda da validação
 
 ### Pendências, caso o módulo prove aderência
-- [ ] Persistência da chave (hoje recarregar a página perde o progresso — pior que no Sorteio, porque o Brackets leva mais tempo para concluir)
+- [x] Persistência da chave: gravada a cada clique e retomada ao recarregar, para Gestor e Admin (Fase 4.10)
 - [ ] Testes automatizados da lógica de chaveamento (hoje verificados por script pontual, fora de suíte)
 
 ### Moving Motivators — concluído (PRD seção 3.2.3)
@@ -224,7 +224,7 @@ propósito (5, 40, 75 e 105 dias) para a tela exibir tanto "em dia" quanto revis
 - [x] ~~Avisar o colaborador que o gestor vê a resposta dele~~ → **decisão de 2026-09-10: não é necessário.** O acesso do gestor ao ranking individual é intencional e não requer aviso na tela do colaborador. Reabrir se a equipe de gente/RH pedir transparência explícita.
 
 ### Demais práticas Management 3.0 — fora de escopo
-- [ ] Kudo Box, Niko-Niko e Personal Map seguem sem regra de negócio, modelo de dados ou tela (PRD seção 5)
+- [ ] Kudo Box e Niko-Niko seguem sem regra de negócio, modelo de dados ou tela (PRD seção 5). O Personal Map foi especificado (Fase 4.9)
 
 ---
 
@@ -529,6 +529,90 @@ largura o layout nem entrava no breakpoint `lg`: empilhava tudo e a página rola
 - [ ] Imagem da API não tem `HEALTHCHECK` alternativo para bases sem shell — hoje depende
       do `wget` do BusyBox
 - [ ] Publicação das imagens num registry e pipeline de CI
+
+---
+
+## Fase 4.9 — Personal Map: Conheça o Time (PRD seção 3.2.6)
+
+> Especificado e implementado em 2026-12-02. Hobby, música e banda ficam em texto livre
+> e são visíveis para quem divide um time com a pessoa. **Falta executar** os testes Go
+> e a suíte E2E (ver "Pendências" abaixo).
+
+### Backend
+- [x] Migration `0005_personal_map`: colunas `favorite_song` e `favorite_artist` em `profiles` (nulas; o limite de 120 caracteres fica no caso de uso, como o do hobby)
+- [x] `domain`: campos no `Profile`, tipos `PersonalInfo` e `PersonalMapEntry`; `UpdateHobby` deu lugar a `UpdatePersonalInfo`, e entrou `ListPersonalMap` no `ProfileRepository`
+- [x] `PATCH /api/v1/me` aceita `favoriteSong` e `favoriteArtist`, com trim, limite de 120 caracteres e string vazia gravada como nulo. **Campo ausente mantém o valor gravado**, para um cliente antigo não apagar o que a pessoa preencheu
+- [x] `GET /api/v1/teams/{teamId}/personal-map`: pessoas ativas do time, com nome, hobby, música e banda
+- [x] `GET /api/v1/teams/personal-map`: consolidado dos times ativos da pessoa (Admin: todos os ativos), com cada pessoa uma vez e a lista dos times dela
+- [x] Autorização no caso de uso (`PersonalMapUseCase`): **qualquer membro** do time ou Admin; os demais recebem 403. Time arquivado → 409, checado **depois** do vínculo, para quem é de fora não descobrir nada
+- [x] Uma consulta só (`team_members` + `users` ativos + `LEFT JOIN profiles`), sem uma ida ao banco por time
+- [x] A resposta **não inclui** e-mail, papel nem motivadores
+- [x] 10 testes de unidade em `personal_map_test.go`: membro vê (gestor incluído), não membro recebe 403, Admin vê qualquer time, time inexistente, inativo de fora, arquivado de fora, consolidado sem duplicatas e sem vazar time alheio, sem time, campos ausentes mantidos e limite em caracteres (não em bytes)
+
+### Frontend (`features/personal-map`)
+- [x] Perfil: campos de música e banda/artista ao lado do hobby, com o aviso "visíveis para as pessoas dos seus times"
+- [x] Rota `/conheca-o-time` e item "Conheça o Time" no menu para **todos os papéis**
+- [x] Seletor de time com "Todos os meus times", que é o padrão quando a pessoa está em mais de um time; o badge dos times aparece no card só na visão consolidada
+- [x] Grade de cards por pessoa, com "(você)" no próprio card; estado "ainda não contou"; estado vazio para quem não tem time; convite para preencher quando o próprio card está vazio
+
+### E2E
+- [x] API (`tests/api/personal-map.spec.ts`): membro vê o time com gestores incluídos e sem gente de fora, payload sem e-mail nem papel, 403 para não membro, Admin vê qualquer time, consolidado sem duplicatas e só com times ativos
+- [x] Web (`tests/web/conheca-o-time.spec.ts`): abrir pelo menu e achar o próprio card; aviso de visibilidade no perfil. Menu do Colaborador passou a conferir o item novo
+- [x] Gravação pelo perfil **não** entrou no E2E web: mudaria o que os colegas de demonstração veem. A gravação está coberta pelos testes de unidade
+
+### Pendências
+- [ ] **Executar `go test ./...`**: compila (`go vet` limpo), mas a política da máquina de desenvolvimento bloqueia a execução dos binários de teste ("Acesso negado"), o que vale para todos os pacotes, não só para os novos
+- [ ] **Executar a suíte E2E** com a pilha de pé (typecheck passa)
+- [ ] Dados de demonstração com música e banda, para a tela não estrear vazia
+
+---
+
+## Fase 4.10 — Brackets com registro e painel (PRD seções 3.2.2 e 3.2.5)
+
+> Especificado e implementado em 2026-12-02. Muda a decisão de 2026-09-09 (sem
+> persistência): o Brackets passa a gravar, e o Sorteio de Temas continua sem gravar.
+> **Falta executar** os testes Go e a suíte E2E (ver "Pendências").
+
+### Backend: registro
+- [x] Migration `0006_brackets`: tabelas `bracket_sessions` e `bracket_session_teams`. Índice parcial `(created_by, updated_at DESC) WHERE finished_at IS NULL` para a retomada e índice em `team_id`. `CHECK` garante que campeão e conclusão andam juntos
+- [x] `domain/bracket.go`: **lógica de chaveamento portada** de `features/brackets/bracket.ts` (slots, byes, derivação com invalidação em cascata), com os mesmos ids de partida (`r0-p0`), que são o contrato entre as duas
+- [x] Testes de unidade com **os mesmos casos** do script do front: tamanhos de 2 a 16, propriedade de nº de opções − 1 cliques para os 15 tamanhos, bye que não decide a rodada seguinte, invalidação em cascata e validações
+- [x] `POST /api/v1/brackets`: exige Gestor ou Admin, ao menos um time, e que cada time seja **ativo e gerido** pela pessoa (inexistente, arquivado e alheio dão o mesmo 403)
+- [x] `GET /api/v1/brackets/open`: última chave aberta de quem conduz; 204 quando não há
+- [x] `GET /api/v1/brackets/{id}`: leitura para quem conduziu, Admin e Gestores dos times da chave
+- [x] `PUT /api/v1/brackets/{id}/choices`: substitui as escolhas; só quem conduziu altera; **o servidor calcula campeão e vice** e grava só as escolhas que ainda valem
+- [x] Escolhas em chave concluída: **reabrem** a chave quando a final deixa de estar decidida; campeão diferente registra nova conclusão
+
+### Backend: painel
+- [x] `GET /api/v1/teams/{teamId}/brackets/dashboard?period=30|90|all` (padrão 90) e o consolidado `GET /api/v1/teams/brackets/dashboard`. Regra de acesso do Radar, agora em `timesAtivosGeridos`, função **compartilhada** pelos dois
+- [x] Cálculo puro em `domain/bracket_painel.go` (`MontarPainel`), testável sem banco: KPIs, semanas (com as vazias), nuvem, campeões e temas recorrentes, histórico
+- [x] Normalização em `domain/texto.go`: minúsculas, sem acento nem pontuação, palavras vazias em PT. A nuvem agrupa pela forma normalizada e **exibe a grafia mais usada** ("ação", não "acao")
+- [x] Nuvem só a partir de 3 concluídas; abandonadas não entram na nuvem nem nos campeões
+- [x] Histórico: as 50 mais recentes (não paginado — a tela avisa quando há mais). Nomes de time restritos ao recorte
+- [x] No consolidado, cada chave conta uma vez (`EXISTS` em vez de `JOIN` no repositório)
+- [x] 12 testes de caso de uso e 13 de domínio (lógica da chave, normalização e painel)
+
+### Frontend
+- [x] Brackets: seleção de times (um, alguns ou "Todos os meus times") **só para Gestor e Admin**; com um time só ele já vem marcado. O Colaborador segue sem gravar e nem busca a lista de times
+- [x] Gravação a cada clique com indicador "Gravando… / Chave gravada"; falha mostra aviso com "Tentar de novo" sem bloquear o jogo. Só a resposta da gravação mais recente mexe no indicador
+- [x] Retomada da chave aberta ao entrar na tela
+- [x] Rota `/brackets/painel` (Gestor e Admin) e atalho na tela do Brackets: seletor de time, período, 4 KPI Cards, gráfico semanal, nuvem, recorrências, histórico e chave em modo leitura (diálogo largo)
+- [x] Skill `dataviz` aplicada: série única na `primary` (validada contra a superfície; o ciano `secondary` reprovou na faixa de luminosidade), coluna ≤ 24px com topo arredondado, grade contínua e recessiva, dica no hover **e** no foco, versão em tabela. Nuvem só em tinta de texto (tamanho e peso carregam a frequência)
+- [x] `Chave` ganhou modo leitura (sem `onEscolher`); `Dialog` ganhou `size="wide"`
+
+### E2E
+- [x] API (`tests/api/brackets.spec.ts`, sem resíduo — todo POST é recusado antes de gravar): Colaborador 403 ao criar e no painel, sem time 400, time só integrado 403, opção repetida 400, 204 em `/open`, período inválido 400, coerência dos números do painel e consolidado sem duplicata
+- [x] Web (`dinamicas.spec.ts`): Colaborador sem seleção de time e sem painel (rota protegida); Gestora vê a seleção e chega ao painel
+- [x] Web com resíduo (`com-residuo/brackets.spec.ts`): criar, decidir, **recarregar no meio e retomar**, concluir e conferir no painel o campeão calculado pelo servidor
+- [ ] "Campeão vindo do cliente é ignorado": a API nem aceita campeão no corpo, então não há o que testar pela API; o cálculo no servidor está coberto pelo teste com resíduo e pelos testes de unidade
+
+### Pendências
+- [ ] **Executar `go test ./...`** (bloqueio de execução na máquina de desenvolvimento, como na Fase 4.9) e a **suíte E2E**, incluindo `npm run test:residuo`
+- [ ] Semanas do gráfico em UTC: uma chave de domingo à noite (horário de Brasília) cai na semana seguinte. Aceitável por ora; corrigir exige fuso no servidor (e `tzdata` na imagem Alpine)
+
+### Pontos em aberto
+- [ ] Colaborador registrando chaves para os próprios times (hoje: não registra)
+- [ ] Retenção: as chaves abandonadas ficam para sempre? Proposta: apagar as abertas sem atividade há mais de 30 dias
 
 ---
 

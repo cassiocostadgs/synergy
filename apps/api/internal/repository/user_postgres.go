@@ -204,21 +204,29 @@ func NewProfileRepository(pool *pgxpool.Pool) *ProfileRepository {
 func (r *ProfileRepository) FindByUserID(ctx context.Context, userID uuid.UUID) (*domain.Profile, error) {
 	var profile domain.Profile
 	err := r.pool.QueryRow(ctx, `
-		SELECT id, user_id, COALESCE(hobby, ''), xp, level
+		SELECT id, user_id, COALESCE(hobby, ''),
+		       COALESCE(favorite_song, ''), COALESCE(favorite_artist, ''), xp, level
 		FROM profiles
 		WHERE user_id = $1`, userID,
-	).Scan(&profile.ID, &profile.UserID, &profile.Hobby, &profile.XP, &profile.Level)
+	).Scan(
+		&profile.ID, &profile.UserID, &profile.Hobby,
+		&profile.FavoriteSong, &profile.FavoriteArtist, &profile.XP, &profile.Level,
+	)
 	if err != nil {
 		return nil, translate(err, "conflito ao consultar perfil")
 	}
 	return &profile, nil
 }
 
-func (r *ProfileRepository) UpdateHobby(ctx context.Context, userID uuid.UUID, hobby string) error {
+// UpdatePersonalInfo grava os três campos do Personal Map de uma vez; string
+// vazia vira NULL, para "não preenchido" ter uma representação só no banco.
+func (r *ProfileRepository) UpdatePersonalInfo(ctx context.Context, userID uuid.UUID, info domain.PersonalInfo) error {
 	tag, err := r.pool.Exec(ctx, `
 		UPDATE profiles
-		SET hobby = NULLIF($2, '')
-		WHERE user_id = $1`, userID, hobby)
+		SET hobby           = NULLIF($2, ''),
+		    favorite_song   = NULLIF($3, ''),
+		    favorite_artist = NULLIF($4, '')
+		WHERE user_id = $1`, userID, info.Hobby, info.FavoriteSong, info.FavoriteArtist)
 	if err != nil {
 		return err
 	}
@@ -226,4 +234,41 @@ func (r *ProfileRepository) UpdateHobby(ctx context.Context, userID uuid.UUID, h
 		return domain.NotFound("perfil não encontrado")
 	}
 	return nil
+}
+
+// ListPersonalMap lê, numa consulta só, as pessoas ativas dos times pedidos.
+//
+// O LEFT JOIN em profiles mantém quem não tem perfil: a pessoa continua sendo
+// do time e aparece como "ainda não contou".
+func (r *ProfileRepository) ListPersonalMap(ctx context.Context, teamIDs []uuid.UUID) ([]domain.PersonalMapEntry, error) {
+	entries := []domain.PersonalMapEntry{}
+	if len(teamIDs) == 0 {
+		return entries, nil
+	}
+
+	rows, err := r.pool.Query(ctx, `
+		SELECT tm.team_id, u.id, u.name,
+		       COALESCE(p.hobby, ''), COALESCE(p.favorite_song, ''), COALESCE(p.favorite_artist, '')
+		FROM team_members tm
+		JOIN users u ON u.id = tm.user_id
+		LEFT JOIN profiles p ON p.user_id = u.id
+		WHERE tm.team_id = ANY($1)
+		  AND u.status = 'ACTIVE'
+		ORDER BY u.name, u.id`, teamIDs)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+
+	for rows.Next() {
+		var entry domain.PersonalMapEntry
+		if err := rows.Scan(
+			&entry.TeamID, &entry.UserID, &entry.UserName,
+			&entry.Hobby, &entry.FavoriteSong, &entry.FavoriteArtist,
+		); err != nil {
+			return nil, err
+		}
+		entries = append(entries, entry)
+	}
+	return entries, rows.Err()
 }

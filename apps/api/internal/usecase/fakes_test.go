@@ -22,6 +22,7 @@ type fakeStore struct {
 	teams      map[uuid.UUID]*domain.Team
 	members    []*domain.TeamMember
 	motivators map[uuid.UUID]*domain.MotivatorRanking
+	brackets   map[uuid.UUID]*domain.BracketSession
 }
 
 func newFakeStore() *fakeStore {
@@ -30,6 +31,7 @@ func newFakeStore() *fakeStore {
 		profiles:   map[uuid.UUID]*domain.Profile{},
 		teams:      map[uuid.UUID]*domain.Team{},
 		motivators: map[uuid.UUID]*domain.MotivatorRanking{},
+		brackets:   map[uuid.UUID]*domain.BracketSession{},
 	}
 }
 
@@ -153,13 +155,44 @@ func (r fakeProfileRepo) FindByUserID(_ context.Context, userID uuid.UUID) (*dom
 	return &copyProfile, nil
 }
 
-func (r fakeProfileRepo) UpdateHobby(_ context.Context, userID uuid.UUID, hobby string) error {
+func (r fakeProfileRepo) UpdatePersonalInfo(_ context.Context, userID uuid.UUID, info domain.PersonalInfo) error {
 	profile, ok := r.store.profiles[userID]
 	if !ok {
 		return domain.NotFound("perfil não encontrado")
 	}
-	profile.Hobby = hobby
+	profile.Hobby = info.Hobby
+	profile.FavoriteSong = info.FavoriteSong
+	profile.FavoriteArtist = info.FavoriteArtist
 	return nil
+}
+
+// ListPersonalMap reproduz a consulta do Postgres: só usuários ativos, uma
+// linha por vínculo, ordenado por nome.
+func (r fakeProfileRepo) ListPersonalMap(_ context.Context, teamIDs []uuid.UUID) ([]domain.PersonalMapEntry, error) {
+	pedidos := map[uuid.UUID]bool{}
+	for _, id := range teamIDs {
+		pedidos[id] = true
+	}
+
+	out := []domain.PersonalMapEntry{}
+	for _, member := range r.store.members {
+		if !pedidos[member.TeamID] {
+			continue
+		}
+		user, ok := r.store.users[member.UserID]
+		if !ok || !user.IsActive() {
+			continue
+		}
+		entry := domain.PersonalMapEntry{TeamID: member.TeamID, UserID: user.ID, UserName: user.Name}
+		if profile, ok := r.store.profiles[user.ID]; ok {
+			entry.Hobby = profile.Hobby
+			entry.FavoriteSong = profile.FavoriteSong
+			entry.FavoriteArtist = profile.FavoriteArtist
+		}
+		out = append(out, entry)
+	}
+	sort.SliceStable(out, func(i, j int) bool { return out[i].UserName < out[j].UserName })
+	return out, nil
 }
 
 // --- MotivatorRepository ---
@@ -373,6 +406,8 @@ type harness struct {
 	teams      *TeamUseCase
 	auth       *AuthUseCase
 	motivators *MotivatorUseCase
+	mapa       *PersonalMapUseCase
+	brackets   *BracketUseCase
 	members    fakeMemberRepo
 	// microsoft é ponteiro para os testes registrarem identidades depois de o
 	// caso de uso já estar montado.
@@ -394,6 +429,8 @@ func newHarness(t *testing.T) *harness {
 		teams:      NewTeamUseCase(teams, members, users, fakeMotivatorRepo{store: store}),
 		auth:       NewAuthUseCase(users, profiles, members, stubHasher{}, stubTokens{}, microsoft),
 		motivators: NewMotivatorUseCase(fakeMotivatorRepo{store: store}),
+		mapa:       NewPersonalMapUseCase(teams, members, profiles),
+		brackets:   NewBracketUseCase(fakeBracketRepo{store: store}, teams, members),
 		members:    members,
 		microsoft:  microsoft,
 	}
@@ -544,4 +581,94 @@ func requireNoError(t *testing.T, err error) {
 	if err != nil {
 		t.Fatalf("erro inesperado: %v", err)
 	}
+}
+
+// --- BracketRepository ---
+
+type fakeBracketRepo struct{ store *fakeStore }
+
+func copiarChave(session *domain.BracketSession) domain.BracketSession {
+	copia := *session
+	copia.Opcoes = append([]string{}, session.Opcoes...)
+	copia.TeamIDs = append([]uuid.UUID{}, session.TeamIDs...)
+	copia.Escolhas = make(map[string]string, len(session.Escolhas))
+	for chave, valor := range session.Escolhas {
+		copia.Escolhas[chave] = valor
+	}
+	if session.FinishedAt != nil {
+		momento := *session.FinishedAt
+		copia.FinishedAt = &momento
+	}
+	return copia
+}
+
+func (r fakeBracketRepo) Create(_ context.Context, session *domain.BracketSession) error {
+	if session.CreatedAt.IsZero() {
+		session.CreatedAt = time.Now().UTC()
+	}
+	session.UpdatedAt = session.CreatedAt
+	if user, ok := r.store.users[session.CreatedBy]; ok {
+		session.CreatorName = user.Name
+	}
+	copia := copiarChave(session)
+	r.store.brackets[session.ID] = &copia
+	return nil
+}
+
+func (r fakeBracketRepo) FindByID(_ context.Context, id uuid.UUID) (*domain.BracketSession, error) {
+	session, ok := r.store.brackets[id]
+	if !ok {
+		return nil, domain.NotFound("chave não encontrada")
+	}
+	copia := copiarChave(session)
+	return &copia, nil
+}
+
+func (r fakeBracketRepo) FindOpenByCreator(_ context.Context, userID uuid.UUID) (*domain.BracketSession, error) {
+	var maisRecente *domain.BracketSession
+	for _, session := range r.store.brackets {
+		if session.CreatedBy != userID || session.Concluida() {
+			continue
+		}
+		if maisRecente == nil || session.UpdatedAt.After(maisRecente.UpdatedAt) {
+			maisRecente = session
+		}
+	}
+	if maisRecente == nil {
+		return nil, domain.NotFound("nenhuma chave aberta")
+	}
+	copia := copiarChave(maisRecente)
+	return &copia, nil
+}
+
+func (r fakeBracketRepo) UpdateResult(_ context.Context, session *domain.BracketSession) error {
+	atual, ok := r.store.brackets[session.ID]
+	if !ok {
+		return domain.NotFound("chave não encontrada")
+	}
+	copia := copiarChave(session)
+	copia.CreatedAt = atual.CreatedAt
+	r.store.brackets[session.ID] = &copia
+	return nil
+}
+
+func (r fakeBracketRepo) ListByTeams(_ context.Context, teamIDs []uuid.UUID, desde time.Time) ([]domain.BracketSession, error) {
+	pedidos := map[uuid.UUID]bool{}
+	for _, id := range teamIDs {
+		pedidos[id] = true
+	}
+	out := []domain.BracketSession{}
+	for _, session := range r.store.brackets {
+		if session.CreatedAt.Before(desde) {
+			continue
+		}
+		for _, id := range session.TeamIDs {
+			if pedidos[id] {
+				out = append(out, copiarChave(session))
+				break
+			}
+		}
+	}
+	sort.Slice(out, func(i, j int) bool { return out[i].CreatedAt.After(out[j].CreatedAt) })
+	return out, nil
 }

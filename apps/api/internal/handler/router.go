@@ -15,6 +15,8 @@ type RouterConfig struct {
 	Auth           *usecase.AuthUseCase
 	Teams          *usecase.TeamUseCase
 	Motivators     *usecase.MotivatorUseCase
+	PersonalMap    *usecase.PersonalMapUseCase
+	Brackets       *usecase.BracketUseCase
 	TokenParser    TokenParser
 	Sessions       SessionValidator
 	Logger         *slog.Logger
@@ -30,6 +32,8 @@ func NewRouter(cfg RouterConfig) http.Handler {
 	authHandler := NewAuthHandler(cfg.Auth)
 	teamHandler := NewTeamHandler(cfg.Teams)
 	motivatorHandler := NewMotivatorHandler(cfg.Motivators)
+	personalMapHandler := NewPersonalMapHandler(cfg.PersonalMap)
+	bracketHandler := NewBracketHandler(cfg.Brackets)
 
 	router := chi.NewRouter()
 	router.Use(Recoverer(cfg.Logger))
@@ -112,6 +116,17 @@ func NewRouter(cfg RouterConfig) http.Handler {
 			protected.With(RequireRole(domain.RoleAdmin)).
 				Post("/users/{userId}/reset-password", authHandler.ResetUserPassword)
 
+			// Brackets com registro (PRD seção 3.2.2). Criar exige papel de gestão;
+			// retomar, abrir e decidir confrontos são checados no caso de uso (só
+			// quem conduz decide; quem gere os times da chave pode ler).
+			protected.Route("/brackets", func(brackets chi.Router) {
+				brackets.With(RequireRole(domain.RoleAdmin, domain.RoleGestor)).
+					Post("/", bracketHandler.Create)
+				brackets.Get("/open", bracketHandler.Open)
+				brackets.Get("/{bracketId}", bracketHandler.Get)
+				brackets.Put("/{bracketId}/choices", bracketHandler.SaveChoices)
+			})
+
 			protected.Route("/teams", func(teams chi.Router) {
 				teams.Get("/", teamHandler.List)
 
@@ -120,6 +135,16 @@ func NewRouter(cfg RouterConfig) http.Handler {
 				// com um time chamado "motivators".
 				teams.With(RequireRole(domain.RoleAdmin, domain.RoleGestor)).
 					Get("/motivators", teamHandler.MotivatorsGeral)
+
+				// Personal Map consolidado (PRD seção 3.2.6): aberto a qualquer
+				// papel, porque quem decide o que cada um vê é o vínculo com o
+				// time, aplicado no caso de uso.
+				teams.Get("/personal-map", personalMapHandler.ForAllMyTeams)
+
+				// Painel do Brackets consolidado (PRD seção 3.2.5): mesma regra do
+				// Radar — Admin e quem gere; o vínculo é checado no caso de uso.
+				teams.With(RequireRole(domain.RoleAdmin, domain.RoleGestor)).
+					Get("/brackets/dashboard", bracketHandler.ConsolidatedDashboard)
 
 				// Criar time exige papel global de Admin ou Gestor.
 				teams.With(RequireRole(domain.RoleAdmin, domain.RoleGestor)).
@@ -139,6 +164,13 @@ func NewRouter(cfg RouterConfig) http.Handler {
 					// papel do ator neste time específico.
 					team.With(RequireRole(domain.RoleAdmin, domain.RoleGestor)).
 						Get("/motivators", teamHandler.Motivators)
+
+					// Personal Map do time: qualquer membro, com qualquer papel.
+					team.Get("/personal-map", personalMapHandler.ForTeam)
+
+					// Painel do Brackets do time: Gestores do time e Admin.
+					team.With(RequireRole(domain.RoleAdmin, domain.RoleGestor)).
+						Get("/brackets/dashboard", bracketHandler.TeamDashboard)
 
 					team.Get("/members", teamHandler.ListMembers)
 					team.Post("/members", teamHandler.AddMember)

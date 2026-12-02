@@ -95,8 +95,32 @@ type Profile struct {
 	ID     uuid.UUID
 	UserID uuid.UUID
 	Hobby  string
-	XP     int
-	Level  int
+	// FavoriteSong e FavoriteArtist compõem o Personal Map (PRD seção 3.2.6),
+	// junto com o hobby. Vazio significa "não preenchido".
+	FavoriteSong   string
+	FavoriteArtist string
+	XP             int
+	Level          int
+}
+
+// PersonalInfo é o trecho do perfil que a pessoa compartilha com os times dela
+// no Personal Map (PRD seção 3.2.6).
+type PersonalInfo struct {
+	Hobby          string
+	FavoriteSong   string
+	FavoriteArtist string
+}
+
+// PersonalMapEntry é uma pessoa ATIVA vista dentro de um time no Personal Map.
+//
+// Carrega apenas o nome e os campos compartilháveis: e-mail, papel e
+// motivadores ficam de fora de propósito, porque esta leitura é aberta a
+// qualquer colega de time, não só a quem gere.
+type PersonalMapEntry struct {
+	TeamID   uuid.UUID
+	UserID   uuid.UUID
+	UserName string
+	PersonalInfo
 }
 
 // Actor representa quem está executando a ação — usado pelos casos de uso para

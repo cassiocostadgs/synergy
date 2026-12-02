@@ -72,11 +72,15 @@ func run(logger *slog.Logger) error {
 	authUC := usecase.NewAuthUseCase(users, profiles, members, hasher, tokens, microsoft)
 	teamUC := usecase.NewTeamUseCase(teams, members, users, motivators)
 	motivatorUC := usecase.NewMotivatorUseCase(motivators)
+	personalMapUC := usecase.NewPersonalMapUseCase(teams, members, profiles)
+	bracketUC := usecase.NewBracketUseCase(repository.NewBracketRepository(pool), teams, members)
 
 	router := handler.NewRouter(handler.RouterConfig{
 		Auth:           authUC,
 		Teams:          teamUC,
 		Motivators:     motivatorUC,
+		PersonalMap:    personalMapUC,
+		Brackets:       bracketUC,
 		TokenParser:    tokens,
 		Sessions:       authUC,
 		Logger:         logger,

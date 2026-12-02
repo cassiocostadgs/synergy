@@ -19,6 +19,8 @@ test('Colaborador não vê Usuários nem Radar', async ({ page }) => {
   expect(itens).toContain('Times')
   expect(itens).toContain('Sorteio')
   expect(itens).toContain('Brackets')
+  // Conheça o Time é aberto a todos os papéis (PRD seção 3.2.6).
+  expect(itens).toContain('Conheça o Time')
   expect(itens).not.toContain('Usuários')
   expect(itens).not.toContain('Radar')
 })

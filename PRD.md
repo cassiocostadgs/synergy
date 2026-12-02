@@ -41,6 +41,11 @@ saíram, as práticas nomeadas continuam pendentes de especificação.
 > **Feature em avaliação (2026-09-09):** entra no produto para medir aderência. Se não
 > for adotada, será removida. A ausência de persistência é deliberada e mantém a remoção
 > barata — não há dado de usuário a migrar ou descartar.
+>
+> **Revisão (2026-12-02) — o Brackets passa a ser gravado.** Sem registro, a aderência que
+> justificava a avaliação não tinha como ser medida. O Brackets ganha persistência e um
+> painel (seções 3.2.2 e 3.2.5); o Sorteio de Temas continua sem persistência. Custo
+> assumido: remover o Brackets agora exige uma migration que descarte as tabelas dele.
 
 #### 3.2.1. Sorteio de Temas — **entregue**
 
@@ -73,6 +78,35 @@ sucessiva (ex: *melhor filme de todos os tempos*).
   * O total de confrontos é sempre **nº de opções − 1**.
   * **Trocar um vencedor invalida o que dependia dele:** ao voltar e mudar a decisão de um confronto anterior, as escolhas seguintes que envolviam o participante removido deixam de valer automaticamente. A chave é derivada das escolhas, não mutada.
 * **Acesso:** qualquer usuário autenticado, como o Sorteio de Temas.
+
+##### Registro das chaves — **entregue (2026-12-02)**
+
+O registro serve a três fins: **medir uso**, **guardar o histórico** (último tema e
+campeão de cada time) e **alimentar o painel** (seção 3.2.5), que mostra o que cada time
+tem colocado em votação.
+
+* **Funcionalidades:**
+  * Ao criar a chave, o **Gestor** escolhe **para quais times** ela vale: um, alguns ou todos (atalho "Todos os meus times"). A lista traz apenas os **times ativos que ele gere** (Principal ou Apoio), a mesma regra do Radar. O **Admin** vê todos os times ativos.
+  * A chave é gravada **na criação** (tema, opções na ordem da primeira rodada já embaralhada, times e quem conduziu) e **a cada confronto decidido**.
+  * Ao chegar ao campeão, a chave é marcada como **concluída**, com data e hora.
+  * **Recarregar a página não perde mais a chave:** ao abrir o Brackets, a pessoa retoma a última chave **aberta** (não concluída) que ela conduz. Isso resolve a pendência registrada no `tasks.md`.
+  * "Recomeçar" limpa as escolhas **no mesmo registro**. "Nova chave" cria outro registro, e a anterior, se não tiver terminado, fica como **abandonada**.
+* **Regras de Negócio:**
+  * Para o Gestor e o Admin, **selecionar ao menos um time é obrigatório**. Sem time, a chave não aparece em painel algum e o registro perde o propósito.
+  * O **Colaborador** continua jogando como hoje, **sem registro** e sem seleção de time. *(Ponto em aberto — ver nota abaixo.)*
+  * Uma chave vinculada a vários times conta **uma vez em cada time**. Na visão consolidada do painel, conta **uma vez só**, pelo mesmo motivo do Radar: o painel descreve o conjunto de chaves, não o conjunto de vínculos.
+  * **O campeão é calculado no servidor**, a partir das opções e das escolhas, e não aceito do cliente. A lógica de chaveamento (byes e invalidação em cascata) passa a existir também no `domain` do backend.
+  * Só **quem conduziu** a chave registra escolhas nela.
+  * **Escolhas são substituídas por completo** a cada clique, e o servidor grava só as que ainda valem — uma escolha invalidada em cascata não fica no banco.
+  * **Mudar a final de uma chave concluída a reabre** (se a final deixar de estar decidida) ou registra a nova conclusão naquele momento (se o campeão mudar). A data de conclusão é a do campeão que vale, não a do primeiro.
+  * A retomada traz **a chave aberta mais recente**. Quem clica em "Nova chave" e recarrega antes de criar outra volta para a anterior — ela continua aberta até alguém concluí-la ou criar outra por cima.
+  * O registro guarda **quem conduziu**, mas o acesso ao histórico é **pelo time**: quem assume a gestão de um time passa a ver as chaves dele, e quem deixa de gerir perde o acesso. O histórico pertence ao time, não à pessoa.
+  * Uma chave abandonada **não entra** no histórico de campeões nem na nuvem de assuntos, porque não teve resultado. Ela conta apenas na taxa de conclusão.
+  * **Não há voto individual:** cada confronto continua decidido por um clique de quem conduz. O registro guarda o resultado da votação, não quem votou em quê.
+
+> **Ponto em aberto:** o Colaborador poderia vincular uma chave aos times de que ele
+> participa. A proposta atual mantém o registro só para quem gere, porque o painel é
+> uma visão de gestão e o vínculo é responsabilidade de quem conduz a dinâmica.
 
 #### 3.2.3. Moving Motivators — **entregue**
 
@@ -126,9 +160,60 @@ tela própria no menu ("Radar").
 * **Acesso e privacidade:** **Admin** e **Gestor**; o Colaborador não tem acesso (item ausente do menu, rota protegida e API recusando com 403). O Gestor só vê os times em que exerce papel de gestão — a mesma regra da administração de membros (RN2).
   > **Decisão de 2026-09-10:** a primeira versão desta tela era **somente agregada**, por serem os motivadores um dado pessoal sensível. A decisão de produto foi **expor o ranking individual** de cada membro para quem gere o time, por meio do mapa de calor. O acesso restrito a Gestor do próprio time e Admin é o que sustenta essa exposição, e o Colaborador segue sem ver o de ninguém — nem o dos colegas, nem o próprio time.
 
-#### 3.2.5. Demais práticas Management 3.0 — **não especificadas**
+#### 3.2.5. Painel do Brackets — **entregue (2026-12-02)**
 
-Kudo Box, Niko-Niko e Personal Map seguem sem regra de negócio, modelo de dados ou tela.
+Mostra ao Gestor como cada time usa o Brackets e **sobre o que o time tem falado**. Os
+dados vêm do registro das chaves (seção 3.2.2).
+
+* **Funcionalidades:**
+  * **Seletor de time** com a mesma regra do Radar: o Gestor vê os times ativos que gere, e o Admin vê todos. Quem gere mais de um time tem como primeira opção **"Todos os meus times"**.
+  * **Filtro de período:** últimos 30 dias, últimos 90 dias (padrão) e todo o histórico.
+  * **Indicadores (KPI Cards):**
+    * chaves jogadas no período;
+    * taxa de conclusão (concluídas ÷ criadas);
+    * **último tema e campeão** do time;
+    * duração média de uma chave (da criação à conclusão).
+  * **Infográfico "Sobre o que o time fala":**
+    * **nuvem de palavras** formada pelos temas e campeões das chaves concluídas, com o tamanho proporcional à frequência;
+    * **campeões recorrentes:** opções que venceram mais de uma chave;
+    * **assuntos mais jogados:** temas repetidos, agrupados após a normalização descrita abaixo.
+  * **Histórico:** as **50 chaves mais recentes** do período, com data, tema, campeão, vice, times e quem conduziu; a tela avisa quando há mais. Ao clicar no tema, a chave completa abre em modo leitura. Só aparecem os nomes dos times do recorte — um time da chave que a pessoa não gere não tem o nome revelado.
+  * Evolução do uso: chaves por semana, num gráfico de colunas com dica no foco e no hover e a mesma informação em tabela. Semanas sem chave aparecem vazias — "o time parou de usar" é informação. As semanas começam na segunda-feira, em UTC.
+* **Regras de Negócio:**
+  * A **normalização** usada para agrupar temas e montar a nuvem coloca tudo em minúsculas, remove acentos, pontuação e espaços repetidos, e descarta **palavras vazias** ("de", "do", "o", "a", "melhor", "todos", "tempos"…). Sem isso, *"Melhor filme"* e *"melhor  filme!"* seriam dois assuntos diferentes, e "melhor" dominaria a nuvem.
+  * A nuvem só é exibida com **ao menos 3 chaves concluídas** no período. Com menos que isso, ela retrataria uma única conversa, e a tela mostra um estado vazio explicando o motivo.
+  * Na visão consolidada, cada chave conta uma vez (seção 3.2.2).
+  * São considerados apenas **times ativos**. As chaves de um time arquivado continuam no banco, mas saem do seletor, como no Radar.
+* **Acesso:** **Admin** e **Gestor**, com a mesma regra do Radar: item ausente do menu para o Colaborador, rota protegida e API recusando com 403. O Gestor vê apenas os times que gere.
+
+#### 3.2.6. Personal Map (Conheça o Time) — **entregue (2026-12-02)**
+
+Prática do Management 3.0 para que o time se conheça além do trabalho. Esta primeira
+versão traz **hobby, música preferida e banda/artista preferido**. Outros temas do Personal
+Map (família, valores, lugares) ficam para depois.
+
+* **Funcionalidades:**
+  * No perfil, ao lado do hobby que já existe, a pessoa preenche **música preferida** e **banda/artista preferido**.
+  * Uma tela no menu, **"Conheça o Time"**, mostra **um card por membro do time**, com nome, hobby, música e banda.
+  * **Seletor de time**, quando a pessoa participa de mais de um, com a opção **"Todos os meus times"**. Na visão consolidada, cada pessoa aparece uma vez, com os nomes dos times dela no card.
+  * Quem ainda não preencheu nada aparece com o card em estado **"ainda não contou"**, como um convite e não como cobrança.
+* **Regras de Negócio:**
+  * Os três campos são **texto livre e opcionais**, com até **120 caracteres** cada, a mesma regra do hobby (seção 3.3).
+  * **Texto livre é decisão de produto:** cada pessoa escreve do próprio jeito. A consequência aceita é que **não há agrupamento de afinidades** ("4 pessoas curtem games"). Isso exigiria transformar o hobby em tags.
+  * **Diferente do Radar, os gestores aparecem:** aqui o objetivo é aproximar as pessoas, e o gestor faz parte do time.
+  * **Usuários inativos não aparecem.**
+  * Consideram-se apenas os **times ativos**.
+* **Acesso e privacidade:**
+  * **Qualquer membro de um time vê os dados dos membros desse time**, seja Colaborador ou Gestor. Ninguém vê os dados de quem não divide um time com ele.
+  * O **Admin** vê todos os times ativos.
+  * Quem não participa de nenhum time recebe um estado vazio.
+  * O perfil avisa, junto dos campos, que **eles ficam visíveis para as pessoas dos seus times**. Por isso todos são opcionais.
+  * A API devolve apenas o nome e os três campos. E-mail, papel e motivadores **não saem** por esta rota.
+  * **Sem integração com serviços de música** (Spotify e similares). Isso traria um serviço externo, OAuth e dado pessoal saindo da organização, e o app hoje não acessa nada além de `openid`, `profile` e `email` (seção 3.4.4).
+
+#### 3.2.7. Demais práticas Management 3.0 — **não especificadas**
+
+Kudo Box e Niko-Niko seguem sem regra de negócio, modelo de dados ou tela.
 Ver seção 5.
 
 ### 3.3. Autogestão de Conta
@@ -137,7 +222,7 @@ Disponível a **qualquer usuário autenticado**, independente do papel — cada 
 do próprio cadastro sem depender do Admin.
 
 * **Funcionalidades:**
-  * Editar **nome** e **hobby** na tela de perfil.
+  * Editar **nome** e **hobby** na tela de perfil, além de **música preferida** e **banda/artista preferido** (Personal Map, seção 3.2.6). Os três últimos ficam visíveis para as pessoas dos times de quem preencheu.
   * Trocar a **própria senha**, informando obrigatoriamente a senha atual.
   * Escolher no login se a sessão **persiste no dispositivo** ou é encerrada ao fechar o navegador (útil em computador compartilhado).
 * **Regras de Negócio:**
@@ -221,9 +306,10 @@ A divisão de responsabilidade é a regra que organiza todo o resto: **a Microso
 
 > **Banco de dados:** PostgreSQL (acessado via GORM/pgx no backend, conforme `CLAUDE.md`).
 >
-> O Sorteio de Temas (3.2.1) e o Brackets (3.2.2) **não possuem modelo de dados**: as listas
-> vivem no navegador durante a sessão e nada é gravado. O Moving Motivators (3.2.3), ao
-> contrário, é dado pessoal e é persistido.
+> O Sorteio de Temas (3.2.1) **não possui modelo de dados**: a lista vive no navegador
+> durante a sessão e nada é gravado. O Moving Motivators (3.2.3) é dado pessoal e é
+> persistido. O Brackets (3.2.2) passa a ser persistido a partir da revisão de 2026-12-02
+> (`BracketSession`, migration `0006_brackets`).
 
 
 enum Role {
@@ -285,8 +371,40 @@ model Profile {
   userId String  @unique
   user   User    @relation(fields: [userId], references: [id], onDelete: Cascade)
   hobby  String?
+  // Personal Map (seção 3.2.6): texto livre, até 120 caracteres.
+  favoriteSong   String? @map("favorite_song")
+  favoriteArtist String? @map("favorite_artist")
   xp     Int     @default(0)
   level  Int     @default(1)
+}
+
+// Brackets (seções 3.2.2 e 3.2.5). JSON em vez de tabela
+// normalizada, ao contrário do Moving Motivators: a chave é um registro
+// histórico, derivado das escolhas, e nada agrega por confronto em SQL. O que
+// o painel agrupa (tema e campeão) fica em colunas próprias.
+model BracketSession {
+  id          String    @id @default(uuid())
+  createdBy   String    @map("created_by")      // quem conduziu
+  tema        String                              // até 60 caracteres
+  opcoes      Json                                // ordem da 1ª rodada, já embaralhada
+  escolhas    Json      @default("[]")            // vencedor por confronto
+  campeao     String?                             // calculado no servidor
+  vice        String?
+  createdAt   DateTime  @default(now()) @map("created_at")
+  updatedAt   DateTime  @default(now()) @map("updated_at")
+  finishedAt  DateTime? @map("finished_at")       // nulo = aberta ou abandonada
+  creator     User      @relation(fields: [createdBy], references: [id])
+  teams       BracketSessionTeam[]
+}
+
+// Uma chave pode valer para vários times do mesmo gestor (seção 3.2.2).
+model BracketSessionTeam {
+  sessionId String         @map("session_id")
+  teamId    String         @map("team_id")
+  session   BracketSession @relation(fields: [sessionId], references: [id], onDelete: Cascade)
+  team      Team           @relation(fields: [teamId], references: [id])
+
+  @@id([sessionId, teamId])
 }
 
 enum TeamRole {
@@ -329,7 +447,9 @@ Itens abaixo foram deliberadamente descopados desta primeira entrega (decisões 
 * **Dashboard / Behavioral Insights:** o `DESIGN-SYSTEM.md` já especifica os componentes visuais (KPI Cards, grade de insights comportamentais), mas nenhuma regra de negócio, fonte de dado ou tela real entra neste MVP — apenas o componente de KPI Card genérico é construído, sem dado de produto por trás. **Já há uma demanda esperando por ele:** a visão do Gestor sobre os Moving Motivators do time, incluindo quem está com a revisão de 90 dias vencida.
 * **Módulo de Metas (Goal):** avaliação e acompanhamento de metas citados na visão geral e na matriz de RBAC, mas sem modelo de dados nem épico detalhado nesta versão.
 * **Gamificação (regras de XP e nível):** os campos `xp` e `level` existem no `Profile` desde a primeira versão, mas **nunca são alterados** — não há regra que defina o que gera XP, quanto vale cada evento, nem a curva de nível. Por isso não são exibidos na interface (seção 3.3). Especificar isso depende de Metas e Dinâmicas, já que os candidatos naturais a gerar XP (meta concluída, participação em dinâmica, kudo recebido) vivem nesses épicos.
-* **Práticas Management 3.0 restantes:** Kudo Box, Niko-Niko e Personal Map continuam sem especificação. O Moving Motivators (seção 3.2.3) foi entregue.
+* **Práticas Management 3.0 restantes:** Kudo Box e Niko-Niko continuam sem especificação. O Moving Motivators (seção 3.2.3) foi entregue, e o Personal Map foi especificado em versão inicial (seção 3.2.6).
+* **Personal Map — o que ficou de fora:** afinidades agrupadas (exigiriam hobby em tags), demais temas do mapa (família, valores, lugares) e integração com serviços de música.
+* **Brackets — o que ficou de fora:** voto individual por participante e registro das chaves conduzidas por Colaborador (ponto em aberto na seção 3.2.2).
 * ~~Visibilidade do Moving Motivators pelo Gestor~~ → **entregue** como Radar do Time (seção 3.2.4), em tela própria em vez de esperar o Dashboard.
 * **Histórico do Moving Motivators — descartado por ora:** salvar substitui a resposta anterior; guarda-se apenas a data da última. Se a evolução ao longo do tempo passar a interessar (útil em retrospectiva), vira um épico próprio.
 * **Persistência do Sorteio de Temas:** a lista de temas não é salva. Ficam em aberto, caso o módulo prove aderência: temas cadastrados por time, histórico de sorteios (para não repetir tema toda semana) e restrição de quem pode sortear.

@@ -247,9 +247,15 @@ const (
 // fluxo de confirmação permitiria alguém se mover para um endereço que não
 // controla (ou colidir com outro cadastro). Papel e XP também não entram —
 // seriam escalada de privilégio e burla da gamificação.
+//
+// FavoriteSong e FavoriteArtist (Personal Map, PRD seção 3.2.6) são ponteiros:
+// nil mantém o valor gravado. Assim um cliente que ainda só conhece nome e
+// hobby não apaga, sem querer, o que a pessoa preencheu.
 type UpdateMeInput struct {
-	Name  string
-	Hobby string
+	Name           string
+	Hobby          string
+	FavoriteSong   *string
+	FavoriteArtist *string
 }
 
 // UpdateMe altera os dados cadastrais do próprio usuário autenticado.
@@ -266,18 +272,61 @@ func (uc *AuthUseCase) UpdateMe(ctx context.Context, actor domain.Actor, input U
 		return nil, domain.Validation("o hobby deve ter até %d caracteres", maxHobbyRunas)
 	}
 
+	song, err := campoOpcional(input.FavoriteSong, "a música preferida")
+	if err != nil {
+		return nil, err
+	}
+	artist, err := campoOpcional(input.FavoriteArtist, "a banda/artista preferido")
+	if err != nil {
+		return nil, err
+	}
+
 	if err := uc.users.UpdateName(ctx, actor.UserID, name); err != nil {
 		if domain.IsNotFound(err) {
 			return nil, domain.NotFound("usuário não encontrado")
 		}
 		return nil, err
 	}
-	if err := uc.profiles.UpdateHobby(ctx, actor.UserID, hobby); err != nil && !domain.IsNotFound(err) {
-		// Perfil ausente não impede a alteração do nome, que já foi gravada.
+
+	atual, err := uc.profiles.FindByUserID(ctx, actor.UserID)
+	if err != nil {
+		if domain.IsNotFound(err) {
+			// Perfil ausente não impede a alteração do nome, que já foi gravada.
+			return uc.Me(ctx, actor)
+		}
+		return nil, err
+	}
+
+	info := domain.PersonalInfo{
+		Hobby:          hobby,
+		FavoriteSong:   atual.FavoriteSong,
+		FavoriteArtist: atual.FavoriteArtist,
+	}
+	if song != nil {
+		info.FavoriteSong = *song
+	}
+	if artist != nil {
+		info.FavoriteArtist = *artist
+	}
+
+	if err := uc.profiles.UpdatePersonalInfo(ctx, actor.UserID, info); err != nil && !domain.IsNotFound(err) {
 		return nil, err
 	}
 
 	return uc.Me(ctx, actor)
+}
+
+// campoOpcional valida um campo livre do Personal Map: nil passa adiante (o
+// valor gravado é mantido); presente, é aparado e limitado como o hobby.
+func campoOpcional(valor *string, rotulo string) (*string, error) {
+	if valor == nil {
+		return nil, nil
+	}
+	aparado := strings.TrimSpace(*valor)
+	if len([]rune(aparado)) > maxHobbyRunas {
+		return nil, domain.Validation("%s deve ter até %d caracteres", rotulo, maxHobbyRunas)
+	}
+	return &aparado, nil
 }
 
 // ChangePassword troca a senha do próprio usuário, exigindo a senha atual.

@@ -335,8 +335,15 @@ export function Dialog({
   open,
   title,
   onClose,
+  size = 'md',
   children,
-}: PropsWithChildren<{ open: boolean; title: string; onClose: () => void }>) {
+}: PropsWithChildren<{
+  open: boolean
+  title: string
+  onClose: () => void
+  /** `wide` comporta conteúdo largo, como uma chave do Brackets inteira. */
+  size?: 'md' | 'wide'
+}>) {
   // Esc fecha, como em qualquer modal. O efeito só existe enquanto o diálogo
   // está aberto, senão cada tela com um diálogo fechado deixaria um listener
   // de teclado pendurado no documento.
@@ -363,7 +370,12 @@ export function Dialog({
       role="presentation"
       className="fixed inset-0 z-100 flex items-center justify-center bg-black/70 p-4 backdrop-blur-sm"
     >
-      <Card className="w-full max-w-md p-6 shadow-glow-primary">
+      <Card
+        className={cx(
+          'w-full p-6 shadow-glow-primary',
+          size === 'wide' ? 'max-h-[90svh] max-w-5xl overflow-y-auto' : 'max-w-md',
+        )}
+      >
         <div className="mb-4 flex items-center justify-between gap-4">
           <h2 className="text-lg font-bold text-content">{title}</h2>
           <button
