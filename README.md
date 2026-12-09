@@ -17,6 +17,7 @@ em Playwright (`apps/e2e`).
 | Autogestão de conta: dados próprios e troca de senha | 3.3 |
 | Gestão de acessos pelo Admin: papel, senha de terceiros e inativação | 3.4.1 a 3.4.3 |
 | Login com SSO da Microsoft (Entra ID), opcional | 3.4.4 |
+| Exportação em JSON para IA, com tokens de API do Gestor e do Admin | 3.5 |
 
 Fora do MVP: **Metas**, **Dashboard / Behavioral Insights**, as demais práticas do
 Management 3.0 (Kudo Box e Niko-Niko), o papel **Auditor** e as regras de
@@ -501,6 +502,11 @@ handler  →  usecase  →  domain  ←  repository
 | PATCH | `/api/v1/me/password` | autenticado — troca a própria senha (exige a atual) |
 | GET | `/api/v1/me/motivators` | autenticado — Moving Motivators próprio |
 | PUT | `/api/v1/me/motivators` | autenticado — substitui a ordenação dos 10 motivadores |
+| GET | `/api/v1/me/api-tokens` | Admin, Gestor — tokens de API próprios, sem o segredo (só sessão do navegador) |
+| POST | `/api/v1/me/api-tokens` | Admin, Gestor — gera um token; a resposta traz o token **uma única vez** |
+| DELETE | `/api/v1/me/api-tokens/{tokenId}` | Admin, Gestor — revoga um token próprio |
+| GET | `/api/v1/export/teams` | Admin, Gestor, por sessão **ou token de API** — times que a pessoa gere, em JSON |
+| GET | `/api/v1/export/teams/{teamId}/people` | Gestores do time / Admin, por sessão **ou token de API** — pessoas do time com perfil e os 3 motivadores principais |
 | GET | `/api/v1/users` | Admin, Gestor |
 | POST | `/api/v1/users` | Admin |
 | PATCH | `/api/v1/users/{userId}/status` | Admin — ativa ou inativa um acesso |
@@ -532,3 +538,16 @@ inclusive rota não encontrada (404) e método não permitido (405).
 
 Abrir a raiz da API no navegador devolve a identificação do serviço — as rotas de negócio
 ficam sob `/api/v1` e exigem `Authorization: Bearer <token>`.
+
+### Exportação para IA
+
+Gere o token em **Meu perfil → Tokens de API** (Gestor e Admin) e chame:
+
+```bash
+curl -H "Authorization: Bearer syn_..." https://<host>/api/v1/export/teams
+curl -H "Authorization: Bearer syn_..." https://<host>/api/v1/export/teams/<teamId>/people
+```
+
+O token só funciona nas rotas `/export`, é só leitura e segue o acesso atual de quem o
+gerou (PRD seção 3.5). Para uma IA fora da rede da DB1, o app precisa de acesso externo
+liberado no portal.

@@ -74,6 +74,8 @@ func run(logger *slog.Logger) error {
 	motivatorUC := usecase.NewMotivatorUseCase(motivators)
 	personalMapUC := usecase.NewPersonalMapUseCase(teams, members, profiles)
 	bracketUC := usecase.NewBracketUseCase(repository.NewBracketRepository(pool), teams, members)
+	apiTokenUC := usecase.NewApiTokenUseCase(repository.NewApiTokenRepository(pool), users, auth.NewAPITokenGenerator())
+	exportUC := usecase.NewExportUseCase(teams, members, users, profiles, motivators)
 
 	router := handler.NewRouter(handler.RouterConfig{
 		Auth:           authUC,
@@ -81,6 +83,8 @@ func run(logger *slog.Logger) error {
 		Motivators:     motivatorUC,
 		PersonalMap:    personalMapUC,
 		Brackets:       bracketUC,
+		ApiTokens:      apiTokenUC,
+		Export:         exportUC,
 		TokenParser:    tokens,
 		Sessions:       authUC,
 		Logger:         logger,

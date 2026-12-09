@@ -81,6 +81,44 @@ func RequireAuth(parser TokenParser, sessions SessionValidator) func(http.Handle
 	}
 }
 
+// APITokenAuthenticator troca um token de API (prefixo syn_) pelo ator que ele
+// representa, já relendo papel e situação no banco.
+type APITokenAuthenticator interface {
+	Authenticate(ctx context.Context, token string, agora time.Time) (domain.Actor, error)
+}
+
+// RequireAuthOrAPIToken aceita, além da sessão do navegador, um token de API.
+//
+// Só as rotas de exportação usam este middleware: o token de API é de leitura e
+// não abre nenhuma outra rota — fora daqui ele falha como um JWT inválido. É
+// isso que impede, por exemplo, que um token vazado gere outros tokens.
+func RequireAuthOrAPIToken(
+	parser TokenParser,
+	sessions SessionValidator,
+	apiTokens APITokenAuthenticator,
+) func(http.Handler) http.Handler {
+	porSessao := RequireAuth(parser, sessions)
+	return func(next http.Handler) http.Handler {
+		comSessao := porSessao(next)
+		return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			raw, found := strings.CutPrefix(r.Header.Get("Authorization"), "Bearer ")
+			raw = strings.TrimSpace(raw)
+			if !found || !strings.HasPrefix(raw, domain.PrefixoDoTokenDeAPI) {
+				comSessao.ServeHTTP(w, r)
+				return
+			}
+
+			actor, err := apiTokens.Authenticate(r.Context(), raw, time.Now())
+			if err != nil {
+				respondError(w, err)
+				return
+			}
+			ctx := context.WithValue(r.Context(), actorContextKey, actor)
+			next.ServeHTTP(w, r.WithContext(ctx))
+		})
+	}
+}
+
 // RequireRole restringe a rota aos papéis globais informados. As regras de
 // escopo por time (RN2) continuam sendo aplicadas nos casos de uso.
 func RequireRole(roles ...domain.Role) func(http.Handler) http.Handler {

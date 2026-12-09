@@ -2,6 +2,7 @@ package usecase
 
 import (
 	"context"
+	"fmt"
 	"sort"
 	"strings"
 	"testing"
@@ -23,6 +24,7 @@ type fakeStore struct {
 	members    []*domain.TeamMember
 	motivators map[uuid.UUID]*domain.MotivatorRanking
 	brackets   map[uuid.UUID]*domain.BracketSession
+	apiTokens  map[uuid.UUID]*domain.ApiToken
 }
 
 func newFakeStore() *fakeStore {
@@ -32,6 +34,7 @@ func newFakeStore() *fakeStore {
 		teams:      map[uuid.UUID]*domain.Team{},
 		motivators: map[uuid.UUID]*domain.MotivatorRanking{},
 		brackets:   map[uuid.UUID]*domain.BracketSession{},
+		apiTokens:  map[uuid.UUID]*domain.ApiToken{},
 	}
 }
 
@@ -408,6 +411,8 @@ type harness struct {
 	motivators *MotivatorUseCase
 	mapa       *PersonalMapUseCase
 	brackets   *BracketUseCase
+	apiTokens  *ApiTokenUseCase
+	export     *ExportUseCase
 	members    fakeMemberRepo
 	// microsoft é ponteiro para os testes registrarem identidades depois de o
 	// caso de uso já estar montado.
@@ -431,6 +436,8 @@ func newHarness(t *testing.T) *harness {
 		motivators: NewMotivatorUseCase(fakeMotivatorRepo{store: store}),
 		mapa:       NewPersonalMapUseCase(teams, members, profiles),
 		brackets:   NewBracketUseCase(fakeBracketRepo{store: store}, teams, members),
+		apiTokens:  NewApiTokenUseCase(fakeApiTokenRepo{store: store}, users, &stubAPITokens{}),
+		export:     NewExportUseCase(teams, members, users, profiles, fakeMotivatorRepo{store: store}),
 		members:    members,
 		microsoft:  microsoft,
 	}
@@ -672,3 +679,64 @@ func (r fakeBracketRepo) ListByTeams(_ context.Context, teamIDs []uuid.UUID, des
 	sort.Slice(out, func(i, j int) bool { return out[i].CreatedAt.After(out[j].CreatedAt) })
 	return out, nil
 }
+
+// --- ApiTokenRepository ---
+
+type fakeApiTokenRepo struct{ store *fakeStore }
+
+func (r fakeApiTokenRepo) Create(_ context.Context, token *domain.ApiToken) error {
+	copia := *token
+	copia.CreatedAt = time.Now().UTC()
+	token.CreatedAt = copia.CreatedAt
+	r.store.apiTokens[token.ID] = &copia
+	return nil
+}
+
+func (r fakeApiTokenRepo) ListByUser(_ context.Context, userID uuid.UUID) ([]domain.ApiToken, error) {
+	tokens := []domain.ApiToken{}
+	for _, token := range r.store.apiTokens {
+		if token.UserID == userID && token.RevokedAt == nil {
+			tokens = append(tokens, *token)
+		}
+	}
+	sort.Slice(tokens, func(i, j int) bool { return tokens[i].CreatedAt.After(tokens[j].CreatedAt) })
+	return tokens, nil
+}
+
+func (r fakeApiTokenRepo) FindByHash(_ context.Context, hash []byte) (*domain.ApiToken, error) {
+	for _, token := range r.store.apiTokens {
+		if string(token.Hash) == string(hash) {
+			copia := *token
+			return &copia, nil
+		}
+	}
+	return nil, domain.NotFound("token não encontrado")
+}
+
+func (r fakeApiTokenRepo) Revoke(_ context.Context, userID, tokenID uuid.UUID, agora time.Time) error {
+	token, ok := r.store.apiTokens[tokenID]
+	if !ok || token.UserID != userID || token.RevokedAt != nil {
+		return domain.NotFound("token não encontrado")
+	}
+	token.RevokedAt = &agora
+	return nil
+}
+
+func (r fakeApiTokenRepo) TouchLastUsed(_ context.Context, tokenID uuid.UUID, agora time.Time) error {
+	if token, ok := r.store.apiTokens[tokenID]; ok {
+		token.LastUsedAt = &agora
+	}
+	return nil
+}
+
+// stubAPITokens gera segredos previsíveis; o "hash" é o próprio texto com um
+// marcador, o bastante para o caso de uso não guardar o segredo em claro.
+type stubAPITokens struct{ gerados int }
+
+func (s *stubAPITokens) Generate() (string, []byte, error) {
+	s.gerados++
+	token := fmt.Sprintf("%ssegredo-de-teste-%03d", domain.PrefixoDoTokenDeAPI, s.gerados)
+	return token, s.Hash(token), nil
+}
+
+func (s *stubAPITokens) Hash(token string) []byte { return []byte("hash:" + token) }

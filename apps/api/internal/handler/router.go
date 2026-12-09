@@ -17,6 +17,8 @@ type RouterConfig struct {
 	Motivators     *usecase.MotivatorUseCase
 	PersonalMap    *usecase.PersonalMapUseCase
 	Brackets       *usecase.BracketUseCase
+	ApiTokens      *usecase.ApiTokenUseCase
+	Export         *usecase.ExportUseCase
 	TokenParser    TokenParser
 	Sessions       SessionValidator
 	Logger         *slog.Logger
@@ -34,6 +36,8 @@ func NewRouter(cfg RouterConfig) http.Handler {
 	motivatorHandler := NewMotivatorHandler(cfg.Motivators)
 	personalMapHandler := NewPersonalMapHandler(cfg.PersonalMap)
 	bracketHandler := NewBracketHandler(cfg.Brackets)
+	apiTokenHandler := NewApiTokenHandler(cfg.ApiTokens)
+	exportHandler := NewExportHandler(cfg.Export)
 
 	router := chi.NewRouter()
 	router.Use(Recoverer(cfg.Logger))
@@ -89,6 +93,17 @@ func NewRouter(cfg RouterConfig) http.Handler {
 		// sessão. Responde 403 quando o SSO não está configurado no ambiente.
 		api.Post("/auth/microsoft", authHandler.LoginMicrosoft)
 
+		// Exportação em JSON para ferramentas externas, como uma IA (PRD seção
+		// 3.5). Única área que aceita token de API além da sessão; só leitura.
+		// O token não carrega permissão própria: o papel e os times geridos são
+		// relidos a cada chamada.
+		api.Route("/export", func(export chi.Router) {
+			export.Use(RequireAuthOrAPIToken(cfg.TokenParser, cfg.Sessions, cfg.ApiTokens))
+			export.Use(RequireRole(domain.RoleAdmin, domain.RoleGestor))
+			export.Get("/teams", exportHandler.Teams)
+			export.Get("/teams/{teamId}/people", exportHandler.People)
+		})
+
 		// Rotas autenticadas
 		api.Group(func(protected chi.Router) {
 			protected.Use(RequireAuth(cfg.TokenParser, cfg.Sessions))
@@ -101,6 +116,15 @@ func NewRouter(cfg RouterConfig) http.Handler {
 			// Moving Motivators do próprio usuário (PRD seção 3.2.3).
 			protected.Get("/me/motivators", motivatorHandler.Get)
 			protected.Put("/me/motivators", motivatorHandler.Save)
+
+			// Tokens de API da própria pessoa (PRD seção 3.5). Só a sessão do
+			// navegador chega aqui: um token de API não gera nem revoga tokens.
+			protected.Route("/me/api-tokens", func(apiTokens chi.Router) {
+				apiTokens.Use(RequireRole(domain.RoleAdmin, domain.RoleGestor))
+				apiTokens.Get("/", apiTokenHandler.List)
+				apiTokens.Post("/", apiTokenHandler.Create)
+				apiTokens.Delete("/{tokenId}", apiTokenHandler.Revoke)
+			})
 
 			// Cadastro de usuários é exclusivo do Admin (PRD seção 2);
 			// a listagem também atende o Gestor, que precisa montar seu time.

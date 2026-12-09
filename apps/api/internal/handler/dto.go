@@ -597,3 +597,160 @@ func toBracketDashboardResponse(painel *usecase.PainelDoBrackets) bracketDashboa
 		History:                historico,
 	}
 }
+
+// --- Tokens de API e exportação (PRD seção 3.5) ---
+
+type createApiTokenRequest struct {
+	Name         string `json:"name"`
+	ValidityDays int    `json:"validityDays"`
+}
+
+// apiTokenResponse nunca traz o hash nem o token: só o prefixo, para a pessoa
+// reconhecer qual é qual.
+type apiTokenResponse struct {
+	ID         uuid.UUID  `json:"id"`
+	Name       string     `json:"name"`
+	Prefix     string     `json:"prefix"`
+	CreatedAt  time.Time  `json:"createdAt"`
+	ExpiresAt  time.Time  `json:"expiresAt"`
+	LastUsedAt *time.Time `json:"lastUsedAt,omitempty"`
+	Expired    bool       `json:"expired"`
+}
+
+// createdApiTokenResponse é a única resposta que leva o token em texto.
+type createdApiTokenResponse struct {
+	apiTokenResponse
+	Token string `json:"token"`
+}
+
+func toApiTokenResponse(token domain.ApiToken, agora time.Time) apiTokenResponse {
+	return apiTokenResponse{
+		ID:         token.ID,
+		Name:       token.Name,
+		Prefix:     token.Prefix,
+		CreatedAt:  token.CreatedAt,
+		ExpiresAt:  token.ExpiresAt,
+		LastUsedAt: token.LastUsedAt,
+		Expired:    token.Expirado(agora),
+	}
+}
+
+func toApiTokenResponses(tokens []domain.ApiToken, agora time.Time) []apiTokenResponse {
+	saida := make([]apiTokenResponse, 0, len(tokens))
+	for _, token := range tokens {
+		saida = append(saida, toApiTokenResponse(token, agora))
+	}
+	return saida
+}
+
+type exportTeamResponse struct {
+	ID           uuid.UUID       `json:"id"`
+	Name         string          `json:"name"`
+	MyRole       domain.TeamRole `json:"myRole,omitempty"`
+	MembersCount int             `json:"membersCount"`
+	CreatedAt    time.Time       `json:"createdAt"`
+}
+
+type exportTeamsResponse struct {
+	GeneratedAt time.Time            `json:"generatedAt"`
+	Teams       []exportTeamResponse `json:"teams"`
+}
+
+func toExportTeamsResponse(times []usecase.TimeExportado, agora time.Time) exportTeamsResponse {
+	saida := exportTeamsResponse{GeneratedAt: agora.UTC(), Teams: make([]exportTeamResponse, 0, len(times))}
+	for _, item := range times {
+		saida.Teams = append(saida.Teams, exportTeamResponse{
+			ID:           item.Time.ID,
+			Name:         item.Time.Name,
+			MyRole:       item.MeuPapel,
+			MembersCount: item.Membros,
+			CreatedAt:    item.Time.CreatedAt,
+		})
+	}
+	return saida
+}
+
+type exportMotivatorResponse struct {
+	Position    int              `json:"position"`
+	Key         domain.Motivator `json:"key"`
+	Name        string           `json:"name"`
+	Description string           `json:"description"`
+}
+
+type exportMotivatorsResponse struct {
+	Answered        bool                      `json:"answered"`
+	AnsweredAt      *time.Time                `json:"answeredAt,omitempty"`
+	DaysSinceAnswer *int                      `json:"daysSinceAnswer,omitempty"`
+	NeedsReview     bool                      `json:"needsReview"`
+	Top3            []exportMotivatorResponse `json:"top3"`
+}
+
+// exportPersonResponse: tudo o que o gestor vê da pessoa no Synergy, menos
+// credenciais (senha, vínculo com a Microsoft) e XP/nível.
+type exportPersonResponse struct {
+	ID             uuid.UUID                `json:"id"`
+	Name           string                   `json:"name"`
+	Email          string                   `json:"email"`
+	GlobalRole     domain.Role              `json:"globalRole"`
+	Status         domain.UserStatus        `json:"status"`
+	TeamRole       domain.TeamRole          `json:"teamRole"`
+	CreatedAt      time.Time                `json:"createdAt"`
+	Hobby          string                   `json:"hobby"`
+	FavoriteSong   string                   `json:"favoriteSong"`
+	FavoriteArtist string                   `json:"favoriteArtist"`
+	Motivators     exportMotivatorsResponse `json:"motivators"`
+}
+
+type exportPeopleTeamResponse struct {
+	ID   uuid.UUID `json:"id"`
+	Name string    `json:"name"`
+}
+
+type exportPeopleResponse struct {
+	GeneratedAt time.Time                `json:"generatedAt"`
+	Team        exportPeopleTeamResponse `json:"team"`
+	People      []exportPersonResponse   `json:"people"`
+}
+
+func toExportPeopleResponse(team *domain.Team, pessoas []usecase.PessoaExportada, agora time.Time) exportPeopleResponse {
+	saida := exportPeopleResponse{
+		GeneratedAt: agora.UTC(),
+		Team:        exportPeopleTeamResponse{ID: team.ID, Name: team.Name},
+		People:      make([]exportPersonResponse, 0, len(pessoas)),
+	}
+	for _, pessoa := range pessoas {
+		motivadores := exportMotivatorsResponse{
+			Answered:    pessoa.Motivadores.Respondeu,
+			AnsweredAt:  pessoa.Motivadores.RespondidoEm,
+			NeedsReview: pessoa.Motivadores.PrecisaRevisar,
+			Top3:        make([]exportMotivatorResponse, 0, len(pessoa.Motivadores.Principais)),
+		}
+		if pessoa.Motivadores.Respondeu {
+			dias := pessoa.Motivadores.DiasDesdeResposta
+			motivadores.DaysSinceAnswer = &dias
+		}
+		for _, principal := range pessoa.Motivadores.Principais {
+			motivadores.Top3 = append(motivadores.Top3, exportMotivatorResponse{
+				Position:    principal.Posicao,
+				Key:         principal.Motivador,
+				Name:        principal.Nome,
+				Description: principal.Descricao,
+			})
+		}
+
+		saida.People = append(saida.People, exportPersonResponse{
+			ID:             pessoa.User.ID,
+			Name:           pessoa.User.Name,
+			Email:          pessoa.User.Email,
+			GlobalRole:     pessoa.User.Role,
+			Status:         pessoa.User.Status,
+			TeamRole:       pessoa.PapelNoTime,
+			CreatedAt:      pessoa.User.CreatedAt,
+			Hobby:          pessoa.Hobby,
+			FavoriteSong:   pessoa.FavoriteSong,
+			FavoriteArtist: pessoa.FavoriteArtist,
+			Motivators:     motivadores,
+		})
+	}
+	return saida
+}

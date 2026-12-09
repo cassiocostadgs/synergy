@@ -15,6 +15,16 @@
 const BASE_URL = (import.meta.env.VITE_API_URL ?? 'http://localhost:8080').replace(/\/+$/, '')
 const TOKEN_KEY = 'synergy.token'
 
+/**
+ * Endereço absoluto de uma rota da API, para mostrar a quem vai chamá-la de
+ * fora (uma IA, um script). Com a API na mesma origem (BASE_URL vazia), usa a
+ * origem da página.
+ */
+export function apiUrl(path: string): string {
+  const base = BASE_URL || window.location.origin
+  return `${base}/api/v1${path}`
+}
+
 interface ApiEnvelope<T> {
   data?: T
   error?: { code: string; message: string }

@@ -11,6 +11,7 @@ import {
   PageHeader,
   Spinner,
 } from '@/components/ui'
+import { ApiTokensCard } from '@/features/api-tokens/ui/ApiTokensCard'
 import { authApi } from '@/features/auth/api/authApi'
 import { useAuth } from '@/features/auth/hooks/useAuth'
 import { MovingMotivatorsCard } from '@/features/motivators/ui/MovingMotivatorsCard'
@@ -58,7 +59,11 @@ export function ProfilePage() {
           <FormSenha />
         </Card>
 
-        <MovingMotivatorsCard />
+        <div className="space-y-4">
+          <MovingMotivatorsCard />
+          {/* Exportação para IA (PRD seção 3.5): é uma visão de gestão. */}
+          {me.user.role === 'ADMIN' || me.user.role === 'GESTOR' ? <ApiTokensCard /> : null}
+        </div>
       </div>
     </>
   )

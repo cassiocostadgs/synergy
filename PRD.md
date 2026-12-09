@@ -300,6 +300,28 @@ A divisão de responsabilidade é a regra que organiza todo o resto: **a Microso
 * **Acesso e privacidade:** o aplicativo pede apenas `openid`, `profile` e `email` — não lê e-mail, arquivo, calendário nem contatos, e não acessa o Microsoft Graph.
 * **Dependência externa:** exige um **app registration** no Entra da organização (tipo SPA, single tenant), de onde saem os dois identificadores públicos que a aplicação usa. Não há client secret neste fluxo. Ver README.
 
+### 3.5. Exportação para IA com Tokens de API — **entregue (2026-12-03)**
+
+Gestor e Admin obtêm, em JSON, **os times que gerem** e, para cada time, **os dados de cada
+pessoa** — para levar a uma IA (preparar 1:1, entender o time) ou a outra ferramenta. A
+chamada pode vir do navegador logado ou de fora dele, com um **token de API** que a própria
+pessoa gera no perfil.
+
+* **Funcionalidades:**
+  * `GET /api/v1/export/teams`: times ativos que a pessoa gere (Admin: todos os ativos), com o papel dela em cada um e o número de membros.
+  * `GET /api/v1/export/teams/{teamId}/people`: todas as pessoas do time — gestores incluídos, inativos com a situação indicada —, com nome, e-mail, papel global, papel no time, situação, data de entrada no Synergy, hobby, música, banda e o **Moving Motivators resumido**: respondeu ou não, quando, se precisa revisar e os **3 motivadores principais com nome e descrição**.
+  * Seção **"Tokens de API"** no Meu Perfil, só para Gestor e Admin: gerar (nome + validade), ver os endereços prontos para copiar, listar (prefixo, criação, validade, último uso) e revogar.
+* **Regras de Negócio:**
+  * **O token não carrega permissão própria.** A cada chamada o papel, a situação e os times geridos são relidos do banco: quem deixa de gerir um time deixa de exportá-lo, quem é rebaixado a Colaborador ou inativado perde o acesso — na hora, sem precisar revogar.
+  * **Só leitura e só na exportação.** O token é aceito apenas nas rotas `/export`; em qualquer outra (inclusive gerar outro token) falha como credencial inválida. Gerar, listar e revogar exigem a sessão do navegador.
+  * **Mostrado uma única vez.** A API guarda só o hash (SHA-256) e um prefixo visível (`syn_` + 8 caracteres) para a pessoa reconhecer qual é qual.
+  * **No máximo 5 tokens ativos** por pessoa; expirados não contam. Validade de **30, 90 (padrão) ou 180 dias** — não há token eterno.
+  * Cada pessoa revoga só os próprios tokens; nem o Admin revoga token alheio (inativar o usuário já corta todos).
+  * Token inexistente, revogado e expirado recebem **a mesma resposta** (401), para quem tenta tokens ao acaso não aprender nada.
+  * **Nunca saem:** senha (nem o hash), vínculo com a conta Microsoft (`oid`), XP e nível. As credenciais são zeradas no caso de uso, antes do formato de resposta — um campo novo na resposta não consegue vazá-las por engano.
+  * Mesma regra de acesso do Radar: só quem **gere** o time (Gestor Principal ou de Apoio) e o Admin. Time arquivado responde 409.
+* **Dependência externa:** uma IA fora da rede da DB1 só alcança a API se o app tiver **acesso externo liberado** no portal apps.db1group.com.
+
 ---
 
 ## 4. Estrutura de Dados Preliminar
@@ -395,6 +417,20 @@ model BracketSession {
   finishedAt  DateTime? @map("finished_at")       // nulo = aberta ou abandonada
   creator     User      @relation(fields: [createdBy], references: [id])
   teams       BracketSessionTeam[]
+}
+
+// Token de API para a exportação (seção 3.5). Só o hash é guardado.
+model ApiToken {
+  id         String    @id @default(uuid())
+  userId     String    @map("user_id")
+  name       String                               // até 60 caracteres
+  prefix     String                               // "syn_" + 8, para reconhecer
+  tokenHash  Bytes     @unique @map("token_hash") // SHA-256 do token
+  createdAt  DateTime  @default(now()) @map("created_at")
+  expiresAt  DateTime  @map("expires_at")         // 30, 90 ou 180 dias
+  lastUsedAt DateTime? @map("last_used_at")
+  revokedAt  DateTime? @map("revoked_at")
+  user       User      @relation(fields: [userId], references: [id], onDelete: Cascade)
 }
 
 // Uma chave pode valer para vários times do mesmo gestor (seção 3.2.2).

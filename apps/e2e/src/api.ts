@@ -138,6 +138,43 @@ export interface RadarConsolidado extends RadarBase {
 
 // --- Operações ---
 
+export interface TimeExportado {
+  id: string
+  name: string
+  myRole?: string
+  membersCount: number
+  createdAt: string
+}
+
+export interface PessoaExportada {
+  id: string
+  name: string
+  email: string
+  globalRole: string
+  status: string
+  teamRole: string
+  createdAt: string
+  hobby: string
+  favoriteSong: string
+  favoriteArtist: string
+  motivators: {
+    answered: boolean
+    answeredAt?: string
+    daysSinceAnswer?: number
+    needsReview: boolean
+    top3: Array<{ position: number; key: string; name: string; description: string }>
+  }
+}
+
+export interface TokenDeApi {
+  id: string
+  name: string
+  prefix: string
+  expiresAt: string
+  lastUsedAt?: string
+  expired: boolean
+}
+
 export async function autenticar(usuario: Usuario): Promise<string> {
   const { token } = await chamar<{ token: string }>('/auth/login', {
     metodo: 'POST',
@@ -174,6 +211,21 @@ export const api = {
 
   painelBracketsConsolidado: (token: string, periodo = '90') =>
     chamar<PainelBrackets>(`/teams/brackets/dashboard?period=${periodo}`, { token }),
+
+  /** Aceita a sessão (JWT) ou um token de API (`syn_…`). */
+  exportarTimes: (token: string) =>
+    chamar<{ generatedAt: string; teams: TimeExportado[] }>('/export/teams', { token }),
+
+  exportarPessoas: (token: string, timeId: string) =>
+    chamar<{ generatedAt: string; team: { id: string; name: string }; people: PessoaExportada[] }>(
+      `/export/teams/${timeId}/people`,
+      { token },
+    ),
+
+  listarTokensDeApi: (token: string) => chamar<TokenDeApi[]>('/me/api-tokens', { token }),
+
+  revogarTokenDeApi: (token: string, id: string) =>
+    chamar<void>(`/me/api-tokens/${id}`, { metodo: 'DELETE', token }),
 
   criarTime: (token: string, nome: string) =>
     chamar<TimeResumo>('/teams', { metodo: 'POST', corpo: { name: nome }, token }),

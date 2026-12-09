@@ -616,6 +616,36 @@ largura o layout nem entrava no breakpoint `lg`: empilhava tudo e a página rola
 
 ---
 
+## Fase 4.11 — Exportação para IA com tokens de API (PRD seção 3.5)
+
+> Especificado e implementado em 2026-12-03. **Falta executar** os testes Go e a suíte
+> E2E (ver "Pendências").
+
+### Backend
+- [x] Migration `0007_api_tokens`: tabela `api_tokens` com hash `UNIQUE`, validade, último uso e revogação; índice por `(user_id, created_at DESC)`
+- [x] `auth/api_token.go`: token `syn_` + 32 bytes aleatórios (base64url); guarda só o SHA-256
+- [x] `usecase/api_token.go`: gerar (nome 1–60, validade 30/90/180, máx. 5 ativos), listar, revogar (só os próprios) e `Authenticate`, que **relê papel e situação no banco** a cada chamada
+- [x] `usecase/export.go`: times geridos (`timesAtivosGeridos`, a mesma regra do Radar) e pessoas do time com Personal Map e os 3 motivadores principais com nome e descrição (`domain/motivator_info.go`, mesmo texto do front). Senha e `oid` zerados no caso de uso
+- [x] Middleware `RequireAuthOrAPIToken`, usado **só** em `/api/v1/export`; gestão de tokens em `/api/v1/me/api-tokens`, só com a sessão
+- [x] 11 testes de token e 8 de exportação
+
+### Frontend
+- [x] Cartão "Tokens de API" no Meu Perfil (Gestor e Admin): endereços para copiar, gerar com aviso de "copie agora", lista com prefixo, validade e último uso, revogação com confirmação
+
+### E2E
+- [x] API (`tests/api/export.spec.ts`, sem resíduo): exportação por sessão, só times geridos, Colaborador 403, sem autenticação e token falso 401, campos da pessoa fechados (sem credencial), listagem de tokens sem segredo
+- [x] Web com resíduo (`com-residuo/tokens-de-api.spec.ts`): gerar pela tela, exportar com o token, token recusado fora de `/export` (inclusive para gerar outro), revogar e conferir o 401
+
+### Pendências
+- [ ] **Executar `go test ./...`** e a **suíte E2E** (mesmo bloqueio das Fases 4.9 e 4.10)
+- [ ] Liberar **acesso externo** no portal apps.db1group.com se a IA estiver fora da rede da DB1
+
+### Pontos em aberto
+- [ ] Registrar cada chamada de exportação (quem, qual time, quando) para auditoria — hoje só o "último uso" do token
+- [ ] Limite de requisições por token
+
+---
+
 ## Fase 5 — QA e Fechamento do MVP
 
 - [x] Verificação de ponta a ponta da API contra PostgreSQL real (login, RBAC, CRUD de time,
