@@ -12,17 +12,21 @@ import (
 
 // RouterConfig agrega as dependências necessárias para montar as rotas.
 type RouterConfig struct {
-	Auth           *usecase.AuthUseCase
-	Teams          *usecase.TeamUseCase
-	Motivators     *usecase.MotivatorUseCase
-	PersonalMap    *usecase.PersonalMapUseCase
-	Brackets       *usecase.BracketUseCase
-	ApiTokens      *usecase.ApiTokenUseCase
-	Export         *usecase.ExportUseCase
-	TokenParser    TokenParser
-	Sessions       SessionValidator
-	Logger         *slog.Logger
-	AllowedOrigins []string
+	Auth        *usecase.AuthUseCase
+	Teams       *usecase.TeamUseCase
+	Motivators  *usecase.MotivatorUseCase
+	PersonalMap *usecase.PersonalMapUseCase
+	Brackets    *usecase.BracketUseCase
+	ApiTokens   *usecase.ApiTokenUseCase
+	Export      *usecase.ExportUseCase
+	// IDs públicos do app registration do Entra, entregues ao front por
+	// GET /auth/config. Vazios = SSO desligado.
+	MicrosoftTenantID string
+	MicrosoftClientID string
+	TokenParser       TokenParser
+	Sessions          SessionValidator
+	Logger            *slog.Logger
+	AllowedOrigins    []string
 	// StaticDir, quando preenchido, faz a API também servir o frontend a partir
 	// desse diretório. É o modo de container único, em que não há nginx na
 	// frente. Vazio em desenvolvimento: lá quem serve o front é o Vite.
@@ -92,6 +96,10 @@ func NewRouter(cfg RouterConfig) http.Handler {
 		// SSO da Microsoft. Pública como o login por senha: é ela que cria a
 		// sessão. Responde 403 quando o SSO não está configurado no ambiente.
 		api.Post("/auth/microsoft", authHandler.LoginMicrosoft)
+		// Configuração pública do login: o front descobre aqui se há SSO e com
+		// quais IDs abrir a Microsoft. Vem do ambiente da API, e não do build do
+		// front, porque o portal de deploy não repassa variáveis ao build.
+		api.Get("/auth/config", authConfigHandler(cfg.MicrosoftTenantID, cfg.MicrosoftClientID))
 
 		// Exportação em JSON para ferramentas externas, como uma IA (PRD seção
 		// 3.5). Única área que aceita token de API além da sessão; só leitura.

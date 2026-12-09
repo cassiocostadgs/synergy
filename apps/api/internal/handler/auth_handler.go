@@ -265,3 +265,27 @@ func (h *AuthHandler) ListUsers(w http.ResponseWriter, r *http.Request) {
 
 	respond(w, http.StatusOK, toUserResponses(users))
 }
+
+type microsoftConfigResponse struct {
+	TenantID string `json:"tenantId"`
+	ClientID string `json:"clientId"`
+}
+
+type authConfigResponse struct {
+	// Microsoft é null quando o SSO não está configurado no ambiente.
+	Microsoft *microsoftConfigResponse `json:"microsoft"`
+}
+
+// authConfigHandler — GET /api/v1/auth/config (público)
+//
+// Os dois IDs não são segredo: o navegador precisa deles para abrir o login da
+// Microsoft. Quem garante a segurança é a validação do ID token na API.
+func authConfigHandler(tenantID, clientID string) http.HandlerFunc {
+	resposta := authConfigResponse{}
+	if tenantID != "" && clientID != "" {
+		resposta.Microsoft = &microsoftConfigResponse{TenantID: tenantID, ClientID: clientID}
+	}
+	return func(w http.ResponseWriter, _ *http.Request) {
+		respond(w, http.StatusOK, resposta)
+	}
+}

@@ -78,18 +78,20 @@ func run(logger *slog.Logger) error {
 	exportUC := usecase.NewExportUseCase(teams, members, users, profiles, motivators)
 
 	router := handler.NewRouter(handler.RouterConfig{
-		Auth:           authUC,
-		Teams:          teamUC,
-		Motivators:     motivatorUC,
-		PersonalMap:    personalMapUC,
-		Brackets:       bracketUC,
-		ApiTokens:      apiTokenUC,
-		Export:         exportUC,
-		TokenParser:    tokens,
-		Sessions:       authUC,
-		Logger:         logger,
-		AllowedOrigins: cfg.AllowedOrigins,
-		StaticDir:      cfg.StaticDir,
+		Auth:              authUC,
+		Teams:             teamUC,
+		Motivators:        motivatorUC,
+		PersonalMap:       personalMapUC,
+		Brackets:          bracketUC,
+		ApiTokens:         apiTokenUC,
+		Export:            exportUC,
+		MicrosoftTenantID: cfg.MicrosoftTenantID,
+		MicrosoftClientID: cfg.MicrosoftClientID,
+		TokenParser:       tokens,
+		Sessions:          authUC,
+		Logger:            logger,
+		AllowedOrigins:    cfg.AllowedOrigins,
+		StaticDir:         cfg.StaticDir,
 	})
 
 	if cfg.StaticDir != "" {

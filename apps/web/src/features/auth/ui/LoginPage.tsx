@@ -7,7 +7,6 @@ import { useAuth } from '@/features/auth/hooks/useAuth'
 import {
   LoginMicrosoftCancelado,
   prepararMicrosoft,
-  ssoMicrosoftHabilitado,
 } from '@/features/auth/microsoft'
 import { ApiError } from '@/services/httpClient'
 
@@ -64,14 +63,22 @@ export function LoginPage() {
   const [erroSSO, setErroSSO] = useState<string | null>(null)
   const [entrandoComMicrosoft, setEntrandoComMicrosoft] = useState(false)
 
-  const comSSO = ssoMicrosoftHabilitado()
-
-  // Inicializa o MSAL ao montar. Se isso ficasse dentro do clique, o `await`
-  // antes de abrir a janela faria o navegador tratá-la como popup não
-  // solicitado — e bloqueá-la.
+  // O botão só aparece com o SSO pronto: a configuração vem da API, e o MSAL
+  // precisa estar inicializado antes do clique. Se isso ficasse dentro do
+  // clique, o `await` antes de abrir a janela faria o navegador tratá-la como
+  // popup não solicitado — e bloqueá-la.
+  const [comSSO, setComSSO] = useState(false)
   useEffect(() => {
-    if (comSSO) void prepararMicrosoft().catch(() => undefined)
-  }, [comSSO])
+    let ativo = true
+    prepararMicrosoft()
+      .then(() => {
+        if (ativo) setComSSO(true)
+      })
+      .catch(() => undefined) // sem SSO no ambiente: só o login por senha
+    return () => {
+      ativo = false
+    }
+  }, [])
 
   if (!loading && me) {
     return <Navigate to="/times" replace />

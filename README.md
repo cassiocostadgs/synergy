@@ -220,8 +220,13 @@ ninguém.
 
 ### 4.2. Configuração
 
-Os dois GUIDs **não são segredo**: o front os embute no bundle que o navegador baixa. Neste
-fluxo não existe client secret.
+Os dois GUIDs **não são segredo**: o navegador precisa deles para abrir o login. Neste fluxo
+não existe client secret.
+
+**Só a API precisa deles.** O front os busca em `GET /api/v1/auth/config` ao abrir a tela de
+login, então basta definir `MS_TENANT_ID` e `MS_CLIENT_ID` no ambiente da API (em produção, no
+`.env` da raiz que vai no pacote). Não dependem do build do front: o portal de deploy não
+repassa variáveis ao build, e era por isso que o botão não aparecia em produção.
 
 ```powershell
 # Backend (apps/api) — no shell, antes de .\scripts\dev.ps1
@@ -229,21 +234,16 @@ $env:MS_TENANT_ID = '<Directory (tenant) ID>'
 $env:MS_CLIENT_ID = '<Application (client) ID>'
 ```
 
-```bash
-# Frontend (apps/web) — em .env, com os MESMOS valores
-VITE_MS_TENANT_ID=<Directory (tenant) ID>
-VITE_MS_CLIENT_ID=<Application (client) ID>
-```
-
-Os valores precisam ser iguais nos dois lados: o token que o front obtém é emitido *para*
-aquele client ID, e a API recusa token emitido para outro aplicativo.
+`VITE_MS_TENANT_ID`/`VITE_MS_CLIENT_ID` no `.env` de `apps/web` continuam aceitas e têm
+precedência sobre a API — mas, se usadas, precisam ser **iguais** às da API: o token é emitido
+*para* aquele client ID, e a API recusa token emitido para outro aplicativo.
 
 ### 4.3. Quando algo não funciona
 
 | Sintoma | Causa provável |
 | :--- | :--- |
 | A API não sobe, reclamando de `MS_TENANT_ID` | só uma das duas variáveis foi definida, ou veio o nome do domínio no lugar do Directory ID (GUID) |
-| O botão não aparece | as variáveis `VITE_*` não estavam definidas **no momento do build** (ver seção 5) |
+| O botão não aparece | `MS_TENANT_ID`/`MS_CLIENT_ID` vazias no ambiente da API — confira `GET /api/v1/auth/config`: `"microsoft": null` é SSO desligado |
 | "não há cadastro no Synergy para *e-mail*" | funcionou como esperado: falta o Admin cadastrar aquele e-mail |
 | "esta conta Microsoft não pertence à organização configurada" | login com conta de outro tenant (ou conta pessoal) |
 | "o login com a Microsoft não pôde ser validado" | client ID divergente entre front e API, ou app registration alterado |
@@ -338,7 +338,7 @@ regra de *rewrite* (IIS).
 | `JWT_SECRET` | segredo forte e exclusivo do ambiente — trocá-lo invalida as sessões ativas |
 | `CORS_ALLOWED_ORIGINS` | só o domínio real do frontend; desnecessário se a API estiver atrás do mesmo domínio |
 | `API_PORT` | a porta que o proxy encaminha |
-| `MS_TENANT_ID` / `MS_CLIENT_ID` | opcionais e não secretas; precisam bater com as `VITE_MS_*` usadas no build do front, e o redirect URI de produção tem que estar no app registration |
+| `MS_TENANT_ID` / `MS_CLIENT_ID` | opcionais e não secretas; o front as lê da API (`/auth/config`), e o redirect URI de produção tem que estar no app registration |
 
 As migrations são aplicadas automaticamente na subida da API, então o deploy não tem
 passo manual de banco. Rode `./cmd/seed` uma única vez, para criar o Admin inicial.

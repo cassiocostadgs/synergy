@@ -1,5 +1,7 @@
 import type { PublicClientApplication } from '@azure/msal-browser'
 
+import { apiFetch } from '@/services/httpClient'
+
 /**
  * SSO da Microsoft (Entra ID) — lado do navegador.
  *
@@ -7,20 +9,46 @@ import type { PublicClientApplication } from '@azure/msal-browser'
  * token; quem decide se a pessoa entra é a API, que valida o token e confere se
  * existe cadastro no Synergy (PRD seção 3.4.4).
  *
- * As duas variáveis são resolvidas no build, como a VITE_API_URL: mudá-las no
- * servidor depois de buildar não tem efeito. Não são segredo — ficam embutidas
- * no bundle que o navegador baixa, e é assim que o fluxo foi desenhado.
+ * Tenant e client ID vêm da API (`GET /auth/config`), lidos das mesmas
+ * MS_TENANT_ID/MS_CLIENT_ID que ela usa para validar o token — uma fonte só,
+ * definida no ambiente, sem depender do build. O portal de deploy não repassa
+ * variáveis ao build, e foi por isso que o SSO nunca apareceu em produção.
+ * Não são segredo: o navegador precisa deles para abrir o login.
+ *
+ * VITE_MS_TENANT_ID/VITE_MS_CLIENT_ID, se definidas no build, têm precedência —
+ * ficam como atalho de desenvolvimento.
  */
 
-const TENANT_ID = import.meta.env.VITE_MS_TENANT_ID ?? ''
-const CLIENT_ID = import.meta.env.VITE_MS_CLIENT_ID ?? ''
+interface ConfigMicrosoft {
+  tenantId: string
+  clientId: string
+}
 
 /** Só o suficiente para identificar a pessoa: nada de acesso ao Graph. */
 const ESCOPOS = ['openid', 'profile', 'email']
 
-/** Sem configuração, a tela de login não mostra o botão. */
-export function ssoMicrosoftHabilitado(): boolean {
-  return TENANT_ID !== '' && CLIENT_ID !== ''
+let configuracao: Promise<ConfigMicrosoft | null> | null = null
+
+/** Configuração do SSO, buscada uma vez. `null` = SSO desligado no ambiente. */
+function carregarConfig(): Promise<ConfigMicrosoft | null> {
+  if (configuracao) return configuracao
+
+  const tenantDoBuild = import.meta.env.VITE_MS_TENANT_ID ?? ''
+  const clientDoBuild = import.meta.env.VITE_MS_CLIENT_ID ?? ''
+  if (tenantDoBuild && clientDoBuild) {
+    configuracao = Promise.resolve({ tenantId: tenantDoBuild, clientId: clientDoBuild })
+    return configuracao
+  }
+
+  configuracao = apiFetch<{ microsoft: ConfigMicrosoft | null }>('/auth/config', { anonymous: true })
+    .then((resposta) => resposta.microsoft)
+    .catch(() => {
+      // Falha de rede não pode travar a tela de login: sem SSO, sobra a senha.
+      // E não fica memorizada — a próxima visita tenta de novo.
+      configuracao = null
+      return null
+    })
+  return configuracao
 }
 
 /** Erro do MSAL que representa desistência, não falha — não vira mensagem vermelha. */
@@ -51,18 +79,21 @@ let msal: typeof import('@azure/msal-browser') | null = null
  * janela como popup não solicitado pelo usuário e bloqueá-la.
  */
 export function prepararMicrosoft(): Promise<PublicClientApplication> {
-  if (!ssoMicrosoftHabilitado()) {
-    return Promise.reject(new Error('SSO da Microsoft não está configurado'))
-  }
   if (inicializacao) return inicializacao
 
   inicializacao = (async () => {
+    const config = await carregarConfig()
+    if (!config) {
+      inicializacao = null
+      throw new Error('SSO da Microsoft não está configurado')
+    }
+
     msal = await import('@azure/msal-browser')
 
     const app = new msal.PublicClientApplication({
       auth: {
-        clientId: CLIENT_ID,
-        authority: `https://login.microsoftonline.com/${TENANT_ID}`,
+        clientId: config.clientId,
+        authority: `https://login.microsoftonline.com/${config.tenantId}`,
         redirectUri: window.location.origin,
       },
       cache: {
