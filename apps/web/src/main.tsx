@@ -7,6 +7,7 @@ import { RequireAuth, RequireRole } from '@/app/guards'
 import { AuthProvider } from '@/features/auth/hooks/useAuth'
 import { BracketsPage } from '@/features/brackets/ui/BracketsPage'
 import { PainelBracketsPage } from '@/features/brackets/ui/PainelBracketsPage'
+import { DashboardPage } from '@/features/dashboard/ui/DashboardPage'
 import { LoginPage } from '@/features/auth/ui/LoginPage'
 import { PersonalMapPage } from '@/features/personal-map/ui/PersonalMapPage'
 import { ProfilePage } from '@/features/profile/ui/ProfilePage'
@@ -56,6 +57,15 @@ createRoot(document.getElementById('root')!).render(
             <Route path="/conheca-o-time" element={<PersonalMapPage />} />
             <Route path="/sorteio" element={<SorteioPage />} />
             <Route path="/brackets" element={<BracketsPage />} />
+            {/* Dashboard: reúne os painéis de acompanhamento (Gestor e Admin). */}
+            <Route
+              path="/dashboard"
+              element={
+                <RequireRole roles={['ADMIN', 'GESTOR']}>
+                  <DashboardPage />
+                </RequireRole>
+              }
+            />
             {/* Painel do Brackets: mesma regra do Radar (PRD seção 3.2.5). */}
             <Route
               path="/brackets/painel"

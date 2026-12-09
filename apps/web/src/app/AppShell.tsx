@@ -1,4 +1,4 @@
-import { NavLink, Outlet, useNavigate } from 'react-router-dom'
+import { NavLink, Outlet, useLocation, useNavigate } from 'react-router-dom'
 
 import { Logo } from '@/components/Logo'
 import { Avatar, Icon, cx } from '@/components/ui'
@@ -11,6 +11,10 @@ interface NavItem {
   icon: string
   /** Quando definido, o item só aparece para estes papéis globais. */
   roles?: Role[]
+  /** Ativo só na rota exata — sem isso, /brackets acenderia em /brackets/painel. */
+  end?: boolean
+  /** Outras rotas que pertencem a este item (painéis abertos pelo Dashboard). */
+  ativoEm?: string[]
 }
 
 // Navegação por área do produto. Perfil não entra aqui: é alcançado pelo bloco
@@ -18,12 +22,20 @@ interface NavItem {
 const NAV_ITEMS: NavItem[] = [
   { to: '/times', label: 'Times', icon: 'groups' },
   { to: '/usuarios', label: 'Usuários', icon: 'badge', roles: ['ADMIN', 'GESTOR'] },
+  // Painéis de acompanhamento (Brackets, Radar…) reunidos num lugar só.
+  {
+    to: '/dashboard',
+    label: 'Dashboard',
+    icon: 'dashboard',
+    roles: ['ADMIN', 'GESTOR'],
+    ativoEm: ['/brackets/painel'],
+  },
   // Radar expõe dado agregado de motivação do time: Colaborador não acessa.
   { to: '/radar', label: 'Radar', icon: 'radar', roles: ['ADMIN', 'GESTOR'] },
   // Aberto a todos: o que cada um vê é recortado pelo vínculo com o time, na API.
   { to: '/conheca-o-time', label: 'Conheça o Time', icon: 'diversity_3' },
   { to: '/sorteio', label: 'Sorteio', icon: 'casino' },
-  { to: '/brackets', label: 'Brackets', icon: 'emoji_events' },
+  { to: '/brackets', label: 'Brackets', icon: 'emoji_events', end: true },
 ]
 
 function visibleItems(role: Role | undefined): NavItem[] {
@@ -37,7 +49,12 @@ function visibleItems(role: Role | undefined): NavItem[] {
 export function AppShell() {
   const { me, logout } = useAuth()
   const navigate = useNavigate()
+  const { pathname } = useLocation()
   const items = visibleItems(me?.user.role)
+
+  /** Ativo pela rota do próprio item ou por uma das rotas que pertencem a ele. */
+  const ativo = (item: NavItem, isActive: boolean) =>
+    isActive || (item.ativoEm?.some((rota) => pathname.startsWith(rota)) ?? false)
 
   function handleLogout() {
     logout()
@@ -62,10 +79,11 @@ export function AppShell() {
             <NavLink
               key={item.to}
               to={item.to}
+            end={item.end}
               className={({ isActive }) =>
                 cx(
                   'flex items-center gap-3 rounded-lg border-l-2 px-3 py-2.5 text-sm font-medium transition-all',
-                  isActive
+                  ativo(item, isActive)
                     ? 'border-primary bg-primary-soft text-primary shadow-glow-primary'
                     : 'border-transparent text-content-muted hover:bg-surface-container-high hover:text-content',
                 )
@@ -149,10 +167,11 @@ export function AppShell() {
           <NavLink
             key={item.to}
             to={item.to}
+            end={item.end}
             className={({ isActive }) =>
               cx(
                 'flex flex-1 flex-col items-center gap-0.5 rounded-xl px-2 py-1.5 text-[13px] font-medium transition-colors',
-                isActive ? 'bg-primary-soft text-primary' : 'text-content-muted',
+                ativo(item, isActive) ? 'bg-primary-soft text-primary' : 'text-content-muted',
               )
             }
           >
