@@ -34,6 +34,24 @@ async function ofertarSalvarSenha(email: string, senha: string): Promise<void> {
 }
 
 /**
+ * Mensagem para falha do lado da Microsoft (antes de a API ser chamada).
+ *
+ * Leva o código do erro: sem ele, "não foi possível entrar" não diz se o
+ * problema é a configuração do app no Entra (AADSTS…), o popup bloqueado ou a
+ * rede — e era só no código que dava para saber o que corrigir.
+ */
+function mensagemDoErroMicrosoft(err: unknown): string {
+  const base = 'Não foi possível entrar com a Microsoft'
+  if (!(err instanceof Error)) return base
+
+  const aadsts = /AADSTS\d+/.exec(err.message)?.[0]
+  const codigo = (err as { errorCode?: string }).errorCode
+  const detalhe = [aadsts, codigo].filter(Boolean).join(' · ')
+  console.error('[login Microsoft]', err)
+  return detalhe ? `${base} (${detalhe}).` : `${base}: ${err.message}`
+}
+
+/**
  * Marca da Microsoft, em SVG.
  *
  * Vem inline porque as diretrizes de marca pedem o logotipo no botão de "Entrar
@@ -114,9 +132,7 @@ export function LoginPage() {
       // A mensagem do erro SSO_SEM_CADASTRO já traz o e-mail usado e a
       // instrução de procurar o administrador — vem da API de propósito, para
       // não haver duas versões do mesmo texto.
-      setErroSSO(
-        err instanceof ApiError ? err.message : 'Não foi possível entrar com a Microsoft',
-      )
+      setErroSSO(err instanceof ApiError ? err.message : mensagemDoErroMicrosoft(err))
     } finally {
       setEntrandoComMicrosoft(false)
     }
