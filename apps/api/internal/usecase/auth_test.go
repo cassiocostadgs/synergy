@@ -707,7 +707,7 @@ func TestLoginWithMicrosoft_TokenInvalidoNaoVazaExistenciaDeCadastro(t *testing.
 
 	// Nenhuma identidade registrada: o stub reage como o validador real diante
 	// de assinatura, audience ou tenant errados.
-	_, err := h.auth.LoginWithMicrosoft(context.Background(), "tok-forjado")
+	_, err := h.auth.LoginWithMicrosoft(context.Background(), codigoMicrosoft("tok-forjado"))
 	requireCode(t, err, domain.CodeUnauthorized)
 }
 
@@ -716,7 +716,7 @@ func TestLoginWithMicrosoft_DesabilitadoQuandoNaoConfigurado(t *testing.T) {
 	h.newUser("Ana", domain.RoleGestor)
 
 	// Ambiente sem MS_TENANT_ID/MS_CLIENT_ID: a rota existe, mas recusa.
-	_, err := h.authSemSSO().LoginWithMicrosoft(context.Background(), "tok-ana")
+	_, err := h.authSemSSO().LoginWithMicrosoft(context.Background(), codigoMicrosoft("tok-ana"))
 	requireCode(t, err, domain.CodeForbidden)
 }
 

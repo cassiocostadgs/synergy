@@ -67,8 +67,6 @@ headers de segurança — é o equivalente do `apps/web/nginx.conf`.
 | Variável | Valor |
 | :--- | :--- |
 | `VITE_API_URL` | a URL do Render, sem barra no fim |
-| `VITE_MS_TENANT_ID` | GUID do Entra, ou vazio |
-| `VITE_MS_CLIENT_ID` | GUID do Entra, ou vazio |
 
 4. Deploy. Anote a URL, algo como `https://synergy.vercel.app`.
 
@@ -101,10 +99,10 @@ segundos. Para demo interna costuma passar, mas quem abrir o login vai achar que
 travou. É o motivo de o front não passar por proxy da Vercel: chamada direta do
 navegador espera o tempo que precisar, enquanto um proxy estouraria o timeout.
 
-**SSO da Microsoft precisa do redirect URI novo.** O MSAL usa
-`window.location.origin` (`features/auth/microsoft.ts`), então registre
-`https://synergy.vercel.app` como Redirect URI (tipo SPA) no app registration do
-Entra. Sem isso o SSO falha só em produção.
+**SSO da Microsoft precisa do redirect URI novo.** O front usa
+`window.location.origin` como redirect URI (`features/auth/microsoft.ts`), então
+registre `https://synergy.vercel.app` como Redirect URI (plataforma Web) no app
+registration do Entra. Sem isso o SSO falha só em produção.
 
-**`MS_TENANT_ID` e `MS_CLIENT_ID` andam em par.** O `config.Load` recusa subir
-com uma só preenchida, e exige GUID — não o nome do domínio.
+**`MS_TENANT_ID`, `MS_CLIENT_ID` e `MS_CLIENT_SECRET` andam juntas.** O `config.Load`
+recusa subir com só parte delas, e exige GUID — não o nome do domínio.

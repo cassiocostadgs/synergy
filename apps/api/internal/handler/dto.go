@@ -16,8 +16,12 @@ type loginRequest struct {
 	Password string `json:"password"`
 }
 
+// loginMicrosoftRequest é o que o navegador traz da volta do login da
+// Microsoft. O secret do app fica só na API, que faz a troca do código.
 type loginMicrosoftRequest struct {
-	IDToken string `json:"idToken"`
+	Code         string `json:"code"`
+	CodeVerifier string `json:"codeVerifier"`
+	RedirectURI  string `json:"redirectUri"`
 }
 
 type updateMeRequest struct {

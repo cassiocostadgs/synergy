@@ -29,11 +29,19 @@ type TeamLeadershipChecker interface {
 	ManagesActiveTeam(ctx context.Context, userID uuid.UUID) (bool, error)
 }
 
-// MicrosoftTokenValidator valida o ID token do Entra ID e diz quem ele
-// identifica (implementado em internal/auth). O caso de uso não conhece OIDC,
-// JWKS nem assinatura: só confia no resultado desta validação.
+// MicrosoftLogin é o que o navegador traz de volta do login da Microsoft: o
+// código de autorização, o code_verifier do PKCE e o redirect URI usado.
+type MicrosoftLogin struct {
+	Code         string
+	CodeVerifier string
+	RedirectURI  string
+}
+
+// MicrosoftTokenValidator troca o código pelo ID token do Entra ID, valida-o e
+// diz quem ele identifica (implementado em internal/auth). O caso de uso não
+// conhece OIDC, JWKS nem assinatura: só confia no resultado.
 type MicrosoftTokenValidator interface {
-	Validate(ctx context.Context, idToken string) (*domain.MicrosoftIdentity, error)
+	ExchangeCode(ctx context.Context, code, codeVerifier, redirectURI string) (*domain.MicrosoftIdentity, error)
 }
 
 // AuthUseCase cobre autenticação, autogestão e o cadastro de usuários pelo Admin.
@@ -127,12 +135,12 @@ func permitirSessao(user *domain.User) error {
 // A Microsoft responde "quem é a pessoa"; quem responde "esta pessoa pode
 // entrar" continua sendo o Synergy. Não há provisionamento automático: sem
 // cadastro prévio feito pelo Admin, o acesso é recusado (PRD seção 3.4.4).
-func (uc *AuthUseCase) LoginWithMicrosoft(ctx context.Context, idToken string) (*LoginOutput, error) {
+func (uc *AuthUseCase) LoginWithMicrosoft(ctx context.Context, in MicrosoftLogin) (*LoginOutput, error) {
 	if uc.microsoft == nil {
 		return nil, domain.Forbidden("o login com a Microsoft não está habilitado neste ambiente")
 	}
 
-	identidade, err := uc.microsoft.Validate(ctx, idToken)
+	identidade, err := uc.microsoft.ExchangeCode(ctx, in.Code, in.CodeVerifier, in.RedirectURI)
 	if err != nil {
 		return nil, err
 	}

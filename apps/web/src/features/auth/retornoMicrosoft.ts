@@ -1,36 +1,32 @@
 /**
- * Volta do login da Microsoft dentro do popup.
+ * Volta do login da Microsoft.
  *
- * A Microsoft devolve a pessoa ao redirect URI (a raiz do app) DENTRO do popup,
- * com a resposta no endereço (`#code=…&state=…`). Desde a versão 4 do MSAL, a
- * janela principal não lê mais o endereço do popup: quem está no popup precisa
- * entregar a resposta a ela, chamando `broadcastResponseToMainFrame`. Sem isso
- * o popup apenas carregava o app de novo e a janela principal esperava para
- * sempre — o login nunca terminava.
+ * A Microsoft devolve a pessoa à raiz do app (o redirect URI cadastrado no
+ * Entra) com a resposta no endereço: `?code=…&state=…`, ou `?error=…`.
  *
- * Por isso o `main.tsx` pergunta, antes de montar o app, se esta janela é a
- * volta da Microsoft. Sendo, ela só repassa a resposta (o MSAL fecha o popup) e
- * não renderiza tela nenhuma. Manter o redirect URI na raiz evita mexer no app
- * registration do Entra.
+ * O `main.tsx` chama `guardarRetornoDaMicrosoft()` antes de montar o app: a
+ * resposta sai do endereço (não fica no histórico nem em print de tela), vai
+ * para a memória e a página segue para /login, onde a tela termina o login.
  */
 
+let retornoGuardado: URLSearchParams | null = null
+
 /** O endereço traz uma resposta de autorização (sucesso ou erro) com `state`? */
-export function ehRetornoDaMicrosoft(): boolean {
-  const partes = [window.location.hash.replace(/^#/, ''), window.location.search.replace(/^\?/, '')]
-  return partes.some((parte) => {
-    const params = new URLSearchParams(parte)
-    return params.has('state') && (params.has('code') || params.has('error'))
-  })
+function ehRetornoDaMicrosoft(params: URLSearchParams): boolean {
+  return params.has('state') && (params.has('code') || params.has('error'))
 }
 
-/** Entrega a resposta à janela que abriu o popup. */
-export async function devolverRespostaAoLogin(): Promise<void> {
-  const { broadcastResponseToMainFrame } = await import('@azure/msal-browser/redirect-bridge')
-  try {
-    await broadcastResponseToMainFrame()
-  } catch {
-    // Resposta ilegível ou janela principal fechada: não há o que entregar.
-    // Volta para o login, em vez de deixar o popup em branco.
-    window.location.replace('/login')
-  }
+export function guardarRetornoDaMicrosoft(): void {
+  const params = new URLSearchParams(window.location.search)
+  if (!ehRetornoDaMicrosoft(params)) return
+
+  retornoGuardado = params
+  window.history.replaceState(null, '', '/login')
+}
+
+/** Entrega a resposta guardada uma única vez. */
+export function consumirRetornoDaMicrosoft(): URLSearchParams | null {
+  const retorno = retornoGuardado
+  retornoGuardado = null
+  return retorno
 }

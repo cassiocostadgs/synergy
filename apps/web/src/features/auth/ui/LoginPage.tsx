@@ -4,10 +4,8 @@ import { Navigate } from 'react-router-dom'
 import { Logo } from '@/components/Logo'
 import { Button, Card, ErrorBanner, Input } from '@/components/ui'
 import { useAuth } from '@/features/auth/hooks/useAuth'
-import {
-  LoginMicrosoftCancelado,
-  prepararMicrosoft,
-} from '@/features/auth/microsoft'
+import { conferirRetornoMicrosoft, ssoMicrosoftDisponivel } from '@/features/auth/microsoft'
+import { consumirRetornoDaMicrosoft } from '@/features/auth/retornoMicrosoft'
 import { ApiError } from '@/services/httpClient'
 
 /**
@@ -34,21 +32,12 @@ async function ofertarSalvarSenha(email: string, senha: string): Promise<void> {
 }
 
 /**
- * Mensagem para falha do lado da Microsoft (antes de a API ser chamada).
- *
- * Leva o código do erro: sem ele, "não foi possível entrar" não diz se o
- * problema é a configuração do app no Entra (AADSTS…), o popup bloqueado ou a
- * rede — e era só no código que dava para saber o que corrigir.
+ * Mensagem para falha no SSO. Erros da API e da volta da Microsoft já chegam
+ * com texto pronto — inclusive o código AADSTS, que é o que diz o que corrigir.
  */
 function mensagemDoErroMicrosoft(err: unknown): string {
-  const base = 'Não foi possível entrar com a Microsoft'
-  if (!(err instanceof Error)) return base
-
-  const aadsts = /AADSTS\d+/.exec(err.message)?.[0]
-  const codigo = (err as { errorCode?: string }).errorCode
-  const detalhe = [aadsts, codigo].filter(Boolean).join(' · ')
-  console.error('[login Microsoft]', err)
-  return detalhe ? `${base} (${detalhe}).` : `${base}: ${err.message}`
+  if (err instanceof ApiError || err instanceof Error) return err.message
+  return 'Não foi possível entrar com a Microsoft'
 }
 
 /**
@@ -70,7 +59,7 @@ function MarcaMicrosoft() {
 }
 
 export function LoginPage() {
-  const { me, loading, login, loginComMicrosoft } = useAuth()
+  const { me, loading, login, loginComMicrosoft, concluirLoginMicrosoft } = useAuth()
   const [email, setEmail] = useState('')
   const [password, setPassword] = useState('')
   const [lembrar, setLembrar] = useState(true)
@@ -81,22 +70,36 @@ export function LoginPage() {
   const [erroSSO, setErroSSO] = useState<string | null>(null)
   const [entrandoComMicrosoft, setEntrandoComMicrosoft] = useState(false)
 
-  // O botão só aparece com o SSO pronto: a configuração vem da API, e o MSAL
-  // precisa estar inicializado antes do clique. Se isso ficasse dentro do
-  // clique, o `await` antes de abrir a janela faria o navegador tratá-la como
-  // popup não solicitado — e bloqueá-la.
+  // O botão só aparece se o ambiente tem SSO (a configuração vem da API).
   const [comSSO, setComSSO] = useState(false)
   useEffect(() => {
     let ativo = true
-    prepararMicrosoft()
-      .then(() => {
-        if (ativo) setComSSO(true)
-      })
-      .catch(() => undefined) // sem SSO no ambiente: só o login por senha
+    void ssoMicrosoftDisponivel().then((disponivel) => {
+      if (ativo) setComSSO(disponivel)
+    })
     return () => {
       ativo = false
     }
   }, [])
+
+  // Volta da Microsoft: termina o login com o código trazido no endereço. O
+  // retorno é consumido na primeira execução, então a segunda chamada do
+  // StrictMode não repete a troca (o código só vale uma vez).
+  useEffect(() => {
+    const retorno = consumirRetornoDaMicrosoft()
+    if (!retorno) return
+
+    setEntrandoComMicrosoft(true)
+    void (async () => {
+      try {
+        await concluirLoginMicrosoft(conferirRetornoMicrosoft(retorno))
+      } catch (err) {
+        setErroSSO(mensagemDoErroMicrosoft(err))
+      } finally {
+        setEntrandoComMicrosoft(false)
+      }
+    })()
+  }, [concluirLoginMicrosoft])
 
   if (!loading && me) {
     return <Navigate to="/times" replace />
@@ -123,17 +126,11 @@ export function LoginPage() {
     setErroSSO(null)
     setEntrandoComMicrosoft(true)
     try {
+      // Sai do app rumo à Microsoft; o botão fica em "aguardando" até a página
+      // trocar. A volta é tratada no efeito acima.
       await loginComMicrosoft(lembrar)
     } catch (err) {
-      if (err instanceof LoginMicrosoftCancelado) {
-        // Fechar a janela é desistência, não falha: nada a informar.
-        return
-      }
-      // A mensagem do erro SSO_SEM_CADASTRO já traz o e-mail usado e a
-      // instrução de procurar o administrador — vem da API de propósito, para
-      // não haver duas versões do mesmo texto.
-      setErroSSO(err instanceof ApiError ? err.message : mensagemDoErroMicrosoft(err))
-    } finally {
+      setErroSSO(mensagemDoErroMicrosoft(err))
       setEntrandoComMicrosoft(false)
     }
   }

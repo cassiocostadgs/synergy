@@ -459,10 +459,16 @@ func (h *harness) authSemSSO() *AuthUseCase {
 
 // vincularMicrosoft registra a identidade que o token cru representa e devolve
 // o token, para o teste ler como uma chamada só.
-func (h *harness) vincularMicrosoft(token, oid, email string) string {
+func (h *harness) vincularMicrosoft(token, oid, email string) MicrosoftLogin {
 	h.t.Helper()
 	h.microsoft.identidades[token] = domain.MicrosoftIdentity{ObjectID: oid, Email: email}
-	return token
+	return codigoMicrosoft(token)
+}
+
+// codigoMicrosoft monta o retorno do navegador; o stub identifica a pessoa
+// pelo código.
+func codigoMicrosoft(code string) MicrosoftLogin {
+	return MicrosoftLogin{Code: code, CodeVerifier: "verifier", RedirectURI: "http://localhost:5173"}
 }
 
 // senhaPadrao é usada pelos usuários criados sem senha explícita.
@@ -555,13 +561,13 @@ func (stubTokens) Issue(user *domain.User) (string, time.Time, error) {
 // partir de uma identidade JÁ validada — assinatura, audience e tenant são
 // responsabilidade de internal/auth, testada lá com chave RSA de verdade.
 type stubMicrosoft struct {
-	// identidades mapeia o token cru para a identidade que ele representa.
+	// identidades mapeia o código de autorização para a identidade que ele representa.
 	identidades map[string]domain.MicrosoftIdentity
 	// erro, quando presente, é devolvido para qualquer token.
 	erro error
 }
 
-func (s stubMicrosoft) Validate(_ context.Context, idToken string) (*domain.MicrosoftIdentity, error) {
+func (s stubMicrosoft) ExchangeCode(_ context.Context, idToken, _, _ string) (*domain.MicrosoftIdentity, error) {
 	if s.erro != nil {
 		return nil, s.erro
 	}

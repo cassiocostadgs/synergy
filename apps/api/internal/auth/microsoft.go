@@ -9,6 +9,7 @@ import (
 	"fmt"
 	"math/big"
 	"net/http"
+	"net/url"
 	"strings"
 	"sync"
 	"time"
@@ -21,9 +22,17 @@ import (
 /*
 Validação do ID token do Microsoft Entra ID (antigo Azure AD).
 
-O front usa MSAL para fazer a dança do OAuth e manda o ID token resultante para
-a API, que só aceita a sessão se o token passar por CINCO checagens — todas
-necessárias, cada uma cobrindo um furo diferente:
+O app está registrado no Entra como aplicativo Web (cliente confidencial, com
+client secret). Nesse tipo de registro a Microsoft só entrega tokens a quem
+apresenta o secret, e o secret não pode ir para o navegador. Por isso:
+
+ 1. o navegador leva a pessoa ao login da Microsoft (Authorization Code + PKCE);
+ 2. a Microsoft devolve um código de uso único ao redirect URI;
+ 3. o navegador repassa o código e o code_verifier à API;
+ 4. a API troca o código pelo ID token, com o secret (ExchangeCode).
+
+Mesmo vindo direto da Microsoft, o ID token só é aceito se passar por CINCO
+checagens — todas necessárias, cada uma cobrindo um furo diferente:
 
  1. assinatura, contra as chaves públicas do tenant (JWKS);
  2. `iss`, o emissor esperado para o tenant;
@@ -33,9 +42,8 @@ necessárias, cada uma cobrindo um furo diferente:
     passaria a ser a única barreira;
  5. validade no tempo (`exp`/`nbf`), com folga pequena para desvio de relógio.
 
-O `nonce` do MSAL não é verificado aqui de propósito: ele fica no cache do
-navegador, então quem consegue checá-lo é o próprio MSAL. As checagens de
-assinatura + audience já amarram o token ao nosso app.
+Não há `nonce`: o token não passa pelo navegador, e o PKCE já amarra o código a
+quem iniciou o login.
 */
 
 // leewayDeRelogio tolera desvio de relógio entre o Entra e este servidor.
@@ -49,10 +57,13 @@ var errJWKSIndisponivel = errors.New("não foi possível obter as chaves públic
 
 // MicrosoftValidator valida ID tokens emitidos pelo Entra ID para este app.
 type MicrosoftValidator struct {
-	tenantID string
-	clientID string
-	issuer   string
-	chaves   *jwksCache
+	tenantID     string
+	clientID     string
+	clientSecret string
+	issuer       string
+	tokenURL     string
+	httpClient   *http.Client
+	chaves       *jwksCache
 }
 
 // NewMicrosoftValidator monta o validador para um tenant.
@@ -60,12 +71,15 @@ type MicrosoftValidator struct {
 // tenantID precisa ser o Directory (tenant) ID em formato GUID — é ele que
 // aparece no claim `iss` e no `tid`. Nome de domínio não serve; a configuração
 // valida o formato antes de chegar aqui.
-func NewMicrosoftValidator(tenantID, clientID string) *MicrosoftValidator {
+func NewMicrosoftValidator(tenantID, clientID, clientSecret string) *MicrosoftValidator {
 	base := "https://login.microsoftonline.com/" + tenantID
 	return &MicrosoftValidator{
-		tenantID: tenantID,
-		clientID: clientID,
-		issuer:   base + "/v2.0",
+		tenantID:     tenantID,
+		clientID:     clientID,
+		clientSecret: clientSecret,
+		issuer:       base + "/v2.0",
+		tokenURL:     base + "/oauth2/v2.0/token",
+		httpClient:   &http.Client{Timeout: 15 * time.Second},
 		chaves: &jwksCache{
 			url:             base + "/discovery/v2.0/keys",
 			client:          &http.Client{Timeout: 10 * time.Second},
@@ -73,6 +87,80 @@ func NewMicrosoftValidator(tenantID, clientID string) *MicrosoftValidator {
 			agora:           time.Now,
 		},
 	}
+}
+
+// escoposDoLogin pede só o necessário para identificar a pessoa.
+const escoposDoLogin = "openid profile email"
+
+// ExchangeCode troca o código de autorização pelo ID token e devolve a
+// identidade que ele afirma, já validada.
+func (v *MicrosoftValidator) ExchangeCode(ctx context.Context, code, codeVerifier, redirectURI string) (*domain.MicrosoftIdentity, error) {
+	if strings.TrimSpace(code) == "" || strings.TrimSpace(codeVerifier) == "" {
+		return nil, domain.Validation("o código de login da Microsoft é obrigatório")
+	}
+	if !redirectURIAceitavel(redirectURI) {
+		return nil, domain.Validation("redirectUri inválido")
+	}
+
+	form := url.Values{
+		"client_id":     {v.clientID},
+		"client_secret": {v.clientSecret},
+		"grant_type":    {"authorization_code"},
+		"code":          {code},
+		"code_verifier": {codeVerifier},
+		"redirect_uri":  {redirectURI},
+		"scope":         {escoposDoLogin},
+	}
+	req, err := http.NewRequestWithContext(ctx, http.MethodPost, v.tokenURL, strings.NewReader(form.Encode()))
+	if err != nil {
+		return nil, err
+	}
+	req.Header.Set("Content-Type", "application/x-www-form-urlencoded")
+
+	resp, err := v.httpClient.Do(req)
+	if err != nil {
+		return nil, fmt.Errorf("falha ao falar com o endpoint de token da Microsoft: %w", err)
+	}
+	defer func() { _ = resp.Body.Close() }()
+
+	if resp.StatusCode >= 500 {
+		return nil, fmt.Errorf("endpoint de token da Microsoft respondeu %s", resp.Status)
+	}
+
+	var corpo struct {
+		IDToken    string `json:"id_token"`
+		Erro       string `json:"error"`
+		ErrorCodes []int  `json:"error_codes"`
+	}
+	if err := json.NewDecoder(resp.Body).Decode(&corpo); err != nil {
+		return nil, fmt.Errorf("resposta ilegível do endpoint de token da Microsoft (%s): %w", resp.Status, err)
+	}
+
+	if resp.StatusCode != http.StatusOK || corpo.IDToken == "" {
+		// O código AADSTS vai na mensagem: é ele que diz o que corrigir
+		// (código expirado, secret errado, redirect URI não cadastrado…), e ele
+		// não revela nada sobre os cadastros do Synergy.
+		detalhe := corpo.Erro
+		if len(corpo.ErrorCodes) > 0 {
+			detalhe = fmt.Sprintf("AADSTS%d", corpo.ErrorCodes[0])
+		}
+		if detalhe == "" {
+			detalhe = resp.Status
+		}
+		return nil, domain.Unauthorized("a Microsoft recusou o login (%s)", detalhe)
+	}
+
+	return v.Validate(ctx, corpo.IDToken)
+}
+
+// redirectURIAceitavel exige URL absoluta http(s), sem fragmento. Se ela está
+// cadastrada no app, quem confere é a própria Microsoft.
+func redirectURIAceitavel(valor string) bool {
+	u, err := url.Parse(valor)
+	if err != nil || u.Host == "" || u.Fragment != "" {
+		return false
+	}
+	return u.Scheme == "https" || u.Scheme == "http"
 }
 
 // Validate confere o token e devolve a identidade que ele afirma.

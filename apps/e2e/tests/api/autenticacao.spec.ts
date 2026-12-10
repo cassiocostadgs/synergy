@@ -95,13 +95,17 @@ test.describe('respostas fora do contrato', () => {
 })
 
 test.describe('SSO da Microsoft', () => {
-  test('token forjado nunca vira sessão', async ({ request }) => {
+  test('código forjado nunca vira sessão', async ({ request }) => {
     const resposta = await request.post('/api/v1/auth/microsoft', {
-      data: { idToken: 'isto-nao-e-um-token-do-entra' },
+      data: {
+        code: 'isto-nao-e-um-codigo-do-entra',
+        codeVerifier: 'verificador-qualquer',
+        redirectUri: 'http://localhost:5173',
+      },
     })
 
-    // 403 quando o SSO está desligado no ambiente, 401 quando está ligado e o
-    // token não passa na validação. O que não pode, nunca, é 200.
+    // 403 quando o SSO está desligado no ambiente, 401 quando está ligado e a
+    // Microsoft recusa o código. O que não pode, nunca, é 200.
     expect([401, 403]).toContain(resposta.status())
     expect((await resposta.json()).data).toBeUndefined()
   })

@@ -9,7 +9,7 @@ import {
 } from 'react'
 
 import { authApi } from '@/features/auth/api/authApi'
-import { obterIdTokenMicrosoft } from '@/features/auth/microsoft'
+import { iniciarLoginMicrosoft, type CodigoMicrosoft } from '@/features/auth/microsoft'
 import { getToken, setToken } from '@/services/httpClient'
 import type { Me } from '@/types'
 
@@ -19,8 +19,10 @@ interface AuthContextValue {
   loading: boolean
   /** `lembrar` decide se a sessão sobrevive ao fechar o navegador. */
   login: (email: string, password: string, lembrar?: boolean) => Promise<void>
-  /** SSO da Microsoft. Mesma sessão do login por senha, outra porta de entrada. */
+  /** SSO da Microsoft: leva a pessoa ao login da Microsoft (a página sai do app). */
   loginComMicrosoft: (lembrar?: boolean) => Promise<void>
+  /** Termina o SSO com o código trazido de volta. Mesma sessão do login por senha. */
+  concluirLoginMicrosoft: (codigo: CodigoMicrosoft) => Promise<void>
   logout: () => void
   refresh: () => Promise<void>
 }
@@ -58,11 +60,18 @@ export function AuthProvider({ children }: PropsWithChildren) {
   }, [])
 
   const loginComMicrosoft = useCallback(async (lembrar = true) => {
+    await iniciarLoginMicrosoft(lembrar)
+  }, [])
+
+  const concluirLoginMicrosoft = useCallback(async (codigo: CodigoMicrosoft) => {
     // A Microsoft só diz quem a pessoa é; a sessão continua sendo a nossa, e o
-    // "lembrar" governa o armazenamento dela igual ao login por senha.
-    const idToken = await obterIdTokenMicrosoft()
-    const result = await authApi.loginWithMicrosoft(idToken)
-    setToken(result.token, lembrar)
+    // "lembrar" escolhido antes de sair governa o armazenamento dela.
+    const result = await authApi.loginWithMicrosoft({
+      code: codigo.code,
+      codeVerifier: codigo.codeVerifier,
+      redirectUri: codigo.redirectUri,
+    })
+    setToken(result.token, codigo.lembrar)
     setMe(await authApi.me())
   }, [])
 
@@ -72,8 +81,8 @@ export function AuthProvider({ children }: PropsWithChildren) {
   }, [])
 
   const value = useMemo<AuthContextValue>(
-    () => ({ me, loading, login, loginComMicrosoft, logout, refresh }),
-    [me, loading, login, loginComMicrosoft, logout, refresh],
+    () => ({ me, loading, login, loginComMicrosoft, concluirLoginMicrosoft, logout, refresh }),
+    [me, loading, login, loginComMicrosoft, concluirLoginMicrosoft, logout, refresh],
   )
 
   return <AuthContext value={value}>{children}</AuthContext>

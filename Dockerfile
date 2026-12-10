@@ -24,11 +24,7 @@ COPY apps/web/ ./
 # Vazia = mesma origem. Como quem serve o app é a própria API, o front chama
 # /api/v1 no mesmo host e não há CORS envolvido.
 ARG VITE_API_URL=""
-ARG VITE_MS_TENANT_ID=""
-ARG VITE_MS_CLIENT_ID=""
-ENV VITE_API_URL=$VITE_API_URL \
-    VITE_MS_TENANT_ID=$VITE_MS_TENANT_ID \
-    VITE_MS_CLIENT_ID=$VITE_MS_CLIENT_ID
+ENV VITE_API_URL=$VITE_API_URL
 
 RUN npm run build
 

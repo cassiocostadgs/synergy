@@ -9,6 +9,8 @@ import (
 	"math/big"
 	"net/http"
 	"net/http/httptest"
+	"net/url"
+	"strings"
 	"sync/atomic"
 	"testing"
 	"time"
@@ -375,5 +377,115 @@ func TestValidate_RotacaoDeChaveRecarregaOJWKS(t *testing.T) {
 
 	if chamadas.Load() != 2 {
 		t.Errorf("esperava 2 consultas (carga inicial + recarga), houve %d", chamadas.Load())
+	}
+}
+
+// ---------------------------------------------------------------------------
+// Troca do código de autorização (ExchangeCode)
+// ---------------------------------------------------------------------------
+
+// endpointDeTokenDeTeste imita o /oauth2/v2.0/token do Entra: devolve o status e
+// o corpo informados e guarda o formulário recebido.
+func endpointDeTokenDeTeste(t *testing.T, status int, corpo map[string]any) (*httptest.Server, *url.Values) {
+	t.Helper()
+	recebido := &url.Values{}
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		_ = r.ParseForm()
+		*recebido = r.PostForm
+		w.Header().Set("Content-Type", "application/json")
+		w.WriteHeader(status)
+		_ = json.NewEncoder(w).Encode(corpo)
+	}))
+	t.Cleanup(srv.Close)
+	return srv, recebido
+}
+
+func trocadorDeTeste(t *testing.T, tokenURL string) *MicrosoftValidator {
+	t.Helper()
+	jwks, _ := jwksDeTeste(t, map[string]*rsa.PublicKey{kidDeTeste: &chaveDeTeste.PublicKey})
+	v := validadorDeTeste(jwks.URL, time.Now)
+	v.clientSecret = "segredo-de-teste"
+	v.tokenURL = tokenURL
+	v.httpClient = &http.Client{Timeout: 5 * time.Second}
+	return v
+}
+
+func TestExchangeCode_TrocaOCodigoComOSecretEValidaOToken(t *testing.T) {
+	idToken := assinarRS256(t, claimsValidas(), chaveDeTeste, kidDeTeste)
+	srv, recebido := endpointDeTokenDeTeste(t, http.StatusOK, map[string]any{"id_token": idToken})
+
+	identidade, err := trocadorDeTeste(t, srv.URL).
+		ExchangeCode(context.Background(), "codigo", "verificador", "https://synergy.example.com")
+	if err != nil {
+		t.Fatalf("erro inesperado: %v", err)
+	}
+	if identidade.Email != "ana@db1.com.br" {
+		t.Errorf("esperava o e-mail do token, obtive %q", identidade.Email)
+	}
+
+	esperado := map[string]string{
+		"grant_type":    "authorization_code",
+		"code":          "codigo",
+		"code_verifier": "verificador",
+		"redirect_uri":  "https://synergy.example.com",
+		"client_id":     clientDeTeste,
+		"client_secret": "segredo-de-teste",
+	}
+	for campo, valor := range esperado {
+		if got := recebido.Get(campo); got != valor {
+			t.Errorf("campo %s: esperava %q, obtive %q", campo, valor, got)
+		}
+	}
+}
+
+func TestExchangeCode_RecusaDaMicrosoftTrazOCodigoAADSTS(t *testing.T) {
+	srv, _ := endpointDeTokenDeTeste(t, http.StatusBadRequest, map[string]any{
+		"error":       "invalid_grant",
+		"error_codes": []int{70008},
+	})
+
+	_, err := trocadorDeTeste(t, srv.URL).
+		ExchangeCode(context.Background(), "codigo-velho", "verificador", "https://synergy.example.com")
+	requireNaoAutorizado(t, err)
+	if !strings.Contains(err.Error(), "AADSTS70008") {
+		t.Errorf("a mensagem deveria trazer o código da Microsoft, veio %q", err.Error())
+	}
+}
+
+func TestExchangeCode_TokenDevolvidoAindaPassaPelaValidacao(t *testing.T) {
+	// Mesmo vindo do endpoint de token, um ID token de outro tenant não entra.
+	claims := claimsValidas()
+	claims["tid"] = "33333333-3333-3333-3333-333333333333"
+	idToken := assinarRS256(t, claims, chaveDeTeste, kidDeTeste)
+	srv, _ := endpointDeTokenDeTeste(t, http.StatusOK, map[string]any{"id_token": idToken})
+
+	_, err := trocadorDeTeste(t, srv.URL).
+		ExchangeCode(context.Background(), "codigo", "verificador", "https://synergy.example.com")
+	requireNaoAutorizado(t, err)
+}
+
+func TestExchangeCode_MicrosoftForaDoArNaoViraCredencialInvalida(t *testing.T) {
+	srv, _ := endpointDeTokenDeTeste(t, http.StatusServiceUnavailable, map[string]any{})
+
+	_, err := trocadorDeTeste(t, srv.URL).
+		ExchangeCode(context.Background(), "codigo", "verificador", "https://synergy.example.com")
+	if err == nil || domain.CodeOf(err) == domain.CodeUnauthorized {
+		t.Fatalf("falha de infraestrutura deveria virar erro interno, veio %v", err)
+	}
+}
+
+func TestExchangeCode_EntradaIncompletaEhRecusadaSemChamarAMicrosoft(t *testing.T) {
+	v := trocadorDeTeste(t, "http://127.0.0.1:1/nao-deveria-ser-chamado")
+	casos := []struct{ code, verifier, redirect string }{
+		{"", "verificador", "https://synergy.example.com"},
+		{"codigo", "", "https://synergy.example.com"},
+		{"codigo", "verificador", "synergy.example.com"},
+		{"codigo", "verificador", "javascript:alert(1)"},
+	}
+	for _, c := range casos {
+		_, err := v.ExchangeCode(context.Background(), c.code, c.verifier, c.redirect)
+		if got := domain.CodeOf(err); got != domain.CodeValidation {
+			t.Errorf("%+v: esperava %s, obtive %q (%v)", c, domain.CodeValidation, got, err)
+		}
 	}
 }

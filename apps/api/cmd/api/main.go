@@ -62,10 +62,10 @@ func run(logger *slog.Logger) error {
 	// nil e a API atende apenas login por senha.
 	var microsoft usecase.MicrosoftTokenValidator
 	if cfg.MicrosoftSSOHabilitado() {
-		microsoft = auth.NewMicrosoftValidator(cfg.MicrosoftTenantID, cfg.MicrosoftClientID)
+		microsoft = auth.NewMicrosoftValidator(cfg.MicrosoftTenantID, cfg.MicrosoftClientID, cfg.MicrosoftClientSecret)
 		logger.Info("SSO da Microsoft habilitado", slog.String("tenant", cfg.MicrosoftTenantID))
 	} else {
-		logger.Info("SSO da Microsoft desabilitado (MS_TENANT_ID/MS_CLIENT_ID ausentes)")
+		logger.Info("SSO da Microsoft desabilitado (MS_TENANT_ID/MS_CLIENT_ID/MS_CLIENT_SECRET ausentes)")
 	}
 
 	// Casos de uso

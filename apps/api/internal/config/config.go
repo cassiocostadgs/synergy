@@ -18,11 +18,12 @@ type Config struct {
 	JWTSecret      string
 	JWTTTL         time.Duration
 	AllowedOrigins []string
-	// SSO da Microsoft (Entra ID). Ambos vazios = SSO desligado, e a API
-	// funciona só com login por senha. Não são segredo: o front os embute no
-	// bundle que o navegador baixa.
-	MicrosoftTenantID string
-	MicrosoftClientID string
+	// SSO da Microsoft (Entra ID). Todos vazios = SSO desligado, e a API
+	// funciona só com login por senha. Tenant e client ID não são segredo (o
+	// navegador os recebe em /auth/config); o secret é, e nunca sai da API.
+	MicrosoftTenantID     string
+	MicrosoftClientID     string
+	MicrosoftClientSecret string
 	// StaticDir liga a entrega do frontend pela própria API, no modo de
 	// container único. Vazio em desenvolvimento, onde quem serve o front é o Vite.
 	StaticDir string
@@ -30,7 +31,7 @@ type Config struct {
 
 // MicrosoftSSOHabilitado indica se o ambiente tem SSO configurado.
 func (c *Config) MicrosoftSSOHabilitado() bool {
-	return c.MicrosoftTenantID != "" && c.MicrosoftClientID != ""
+	return c.MicrosoftTenantID != "" && c.MicrosoftClientID != "" && c.MicrosoftClientSecret != ""
 }
 
 // Load lê a configuração do ambiente e valida o que é obrigatório.
@@ -39,14 +40,15 @@ func Load() (*Config, error) {
 		// PORT é a convenção das plataformas de hospedagem, que escolhem a porta
 		// e a injetam no container. API_PORT tem precedência para não mudar o
 		// comportamento de quem já a define.
-		Port:              env("API_PORT", env("PORT", "8080")),
-		DatabaseURL:       os.Getenv("DATABASE_URL"),
-		JWTSecret:         os.Getenv("JWT_SECRET"),
-		JWTTTL:            time.Duration(envInt("JWT_TTL_HOURS", 8)) * time.Hour,
-		AllowedOrigins:    strings.Split(env("CORS_ALLOWED_ORIGINS", "http://localhost:5173"), ","),
-		MicrosoftTenantID: strings.TrimSpace(os.Getenv("MS_TENANT_ID")),
-		MicrosoftClientID: strings.TrimSpace(os.Getenv("MS_CLIENT_ID")),
-		StaticDir:         strings.TrimSpace(os.Getenv("STATIC_DIR")),
+		Port:                  env("API_PORT", env("PORT", "8080")),
+		DatabaseURL:           os.Getenv("DATABASE_URL"),
+		JWTSecret:             os.Getenv("JWT_SECRET"),
+		JWTTTL:                time.Duration(envInt("JWT_TTL_HOURS", 8)) * time.Hour,
+		AllowedOrigins:        strings.Split(env("CORS_ALLOWED_ORIGINS", "http://localhost:5173"), ","),
+		MicrosoftTenantID:     strings.TrimSpace(os.Getenv("MS_TENANT_ID")),
+		MicrosoftClientID:     strings.TrimSpace(os.Getenv("MS_CLIENT_ID")),
+		MicrosoftClientSecret: strings.TrimSpace(os.Getenv("MS_CLIENT_SECRET")),
+		StaticDir:             strings.TrimSpace(os.Getenv("STATIC_DIR")),
 	}
 
 	if cfg.DatabaseURL == "" {
@@ -69,11 +71,11 @@ func Load() (*Config, error) {
 // no lugar do GUID a validação do token falharia em produção com mensagem de
 // "token inválido", que aponta para o lugar errado.
 func (c *Config) validarSSO() error {
-	if c.MicrosoftTenantID == "" && c.MicrosoftClientID == "" {
+	if c.MicrosoftTenantID == "" && c.MicrosoftClientID == "" && c.MicrosoftClientSecret == "" {
 		return nil
 	}
-	if c.MicrosoftTenantID == "" || c.MicrosoftClientID == "" {
-		return fmt.Errorf("MS_TENANT_ID e MS_CLIENT_ID devem ser definidas juntas (ou nenhuma das duas)")
+	if c.MicrosoftTenantID == "" || c.MicrosoftClientID == "" || c.MicrosoftClientSecret == "" {
+		return fmt.Errorf("MS_TENANT_ID, MS_CLIENT_ID e MS_CLIENT_SECRET devem ser definidas juntas (ou nenhuma delas)")
 	}
 	if _, err := uuid.Parse(c.MicrosoftTenantID); err != nil {
 		return fmt.Errorf("MS_TENANT_ID deve ser o Directory (tenant) ID em formato GUID, não o nome do domínio")

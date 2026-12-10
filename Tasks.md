@@ -328,6 +328,32 @@ backend), **login por senha mantido para todos** como rede de segurança, e **v�
       audience de outro app, emissor de outro tenant, `tid` divergente, expirado, sem `exp`,
       sem `oid` e sem e-mail utilizável
 
+**Revisão (10/12/2026) — troca do código na API.** O app registration da DB1 é do tipo
+*Web*, com client secret. Nesse tipo a Microsoft não entrega token ao navegador, e o login
+pelo MSAL nunca concluía em produção. O MSAL saiu:
+
+- [x] Front leva a página ao login da Microsoft (Authorization Code + PKCE, sem popup) e,
+      na volta, confere o `state` e entrega código + `code_verifier` à API
+- [x] `POST /api/v1/auth/microsoft` passa a receber `{code, codeVerifier, redirectUri}`; a
+      API troca o código no endpoint de token com `MS_CLIENT_SECRET` e aplica ao ID token as
+      mesmas cinco checagens de antes
+- [x] Recusa da Microsoft chega à tela com o código AADSTS (secret expirado, redirect URI não
+      cadastrado…); Microsoft fora do ar continua 500
+- [x] `MS_CLIENT_SECRET` obrigatória junto com os dois IDs; o bundle perdeu os ~284 kB do MSAL
+
+**Revisão (10/12/2026) — troca do código na API.** O app registration da DB1 é do tipo
+*Web*, com client secret. Nesse tipo a Microsoft não entrega token ao navegador, e o login
+pelo MSAL nunca concluía em produção. O MSAL saiu:
+
+- [x] Front leva a página ao login da Microsoft (Authorization Code + PKCE, sem popup) e,
+      na volta, confere o `state` e entrega código + `code_verifier` à API
+- [x] `POST /api/v1/auth/microsoft` passa a receber `{code, codeVerifier, redirectUri}`; a
+      API troca o código no endpoint de token com `MS_CLIENT_SECRET` e aplica ao ID token as
+      mesmas cinco checagens de antes
+- [x] Recusa da Microsoft chega à tela com o código AADSTS (secret expirado, redirect URI não
+      cadastrado…); Microsoft fora do ar continua 500
+- [x] `MS_CLIENT_SECRET` obrigatória junto com os dois IDs; o bundle perdeu os ~284 kB do MSAL
+
 ### Pendências
 
 - [ ] **Teste ponta a ponta com a Microsoft** — depende do app registration no Entra da DB1.

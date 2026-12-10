@@ -18,13 +18,14 @@ export const authApi = {
     }),
 
   /**
-   * Troca o ID token do Entra pela sessão do Synergy. A resposta é a mesma do
+   * Entrega à API o código que a Microsoft devolveu; ela o troca pelo ID token
+   * (com o secret, que só ela tem) e devolve a sessão. A resposta é a mesma do
    * login por senha — quem consome não precisa saber por qual porta entrou.
    */
-  loginWithMicrosoft: (idToken: string) =>
+  loginWithMicrosoft: (input: { code: string; codeVerifier: string; redirectUri: string }) =>
     apiFetch<LoginResult>('/auth/microsoft', {
       method: 'POST',
-      body: { idToken },
+      body: input,
       anonymous: true,
     }),
 

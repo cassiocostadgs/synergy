@@ -41,7 +41,8 @@ func (h *AuthHandler) Login(w http.ResponseWriter, r *http.Request) {
 
 // LoginMicrosoft — POST /api/v1/auth/microsoft
 //
-// Recebe o ID token que o MSAL obteve no navegador e, se ele for válido e
+// Recebe o código de autorização que a Microsoft devolveu ao navegador, troca-o
+// pelo ID token (com o secret, que só a API tem) e, se ele for válido e
 // houver cadastro correspondente, devolve a MESMA resposta do login por senha —
 // o front não precisa saber por qual porta a sessão entrou.
 func (h *AuthHandler) LoginMicrosoft(w http.ResponseWriter, r *http.Request) {
@@ -51,7 +52,11 @@ func (h *AuthHandler) LoginMicrosoft(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	out, err := h.auth.LoginWithMicrosoft(r.Context(), req.IDToken)
+	out, err := h.auth.LoginWithMicrosoft(r.Context(), usecase.MicrosoftLogin{
+		Code:         req.Code,
+		CodeVerifier: req.CodeVerifier,
+		RedirectURI:  req.RedirectURI,
+	})
 	if err != nil {
 		respondError(w, err)
 		return
@@ -279,7 +284,8 @@ type authConfigResponse struct {
 // authConfigHandler — GET /api/v1/auth/config (público)
 //
 // Os dois IDs não são segredo: o navegador precisa deles para abrir o login da
-// Microsoft. Quem garante a segurança é a validação do ID token na API.
+// Microsoft. O secret do app não sai daqui: quem troca o código pelo token, e
+// valida o token, é a API.
 func authConfigHandler(tenantID, clientID string) http.HandlerFunc {
 	resposta := authConfigResponse{}
 	if tenantID != "" && clientID != "" {

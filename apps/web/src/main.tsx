@@ -5,7 +5,7 @@ import { BrowserRouter, Navigate, Route, Routes } from 'react-router-dom'
 import { AppShell } from '@/app/AppShell'
 import { RequireAuth, RequireRole } from '@/app/guards'
 import { AuthProvider } from '@/features/auth/hooks/useAuth'
-import { devolverRespostaAoLogin, ehRetornoDaMicrosoft } from '@/features/auth/retornoMicrosoft'
+import { guardarRetornoDaMicrosoft } from '@/features/auth/retornoMicrosoft'
 import { BracketsPage } from '@/features/brackets/ui/BracketsPage'
 import { PainelBracketsPage } from '@/features/brackets/ui/PainelBracketsPage'
 import { DashboardPage } from '@/features/dashboard/ui/DashboardPage'
@@ -87,10 +87,7 @@ function renderizarApp() {
   )
 }
 
-// Na volta do login da Microsoft, esta janela é o popup: ela só entrega a
-// resposta à janela principal e não monta o app (ver retornoMicrosoft.ts).
-if (ehRetornoDaMicrosoft()) {
-  void devolverRespostaAoLogin()
-} else {
-  renderizarApp()
-}
+// Na volta do login da Microsoft, tira a resposta do endereço antes de o
+// roteador ver a URL (ver retornoMicrosoft.ts).
+guardarRetornoDaMicrosoft()
+renderizarApp()

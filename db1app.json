@@ -9,9 +9,9 @@
     "expoe_api": true,
     "tem_llm": false,
     "dado_sensivel": true,
-    "credencial_servico": false,
+    "credencial_servico": true,
     "sem_identidade": false
   },
   "declarado_por": "cassio.costa@db1.com.br",
-  "declarado_em": "2026-12-09"
+  "declarado_em": "2026-12-10"
 }

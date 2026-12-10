@@ -26,11 +26,7 @@ COPY . .
 # VITE_API_URL vazia = mesma origem: o nginx deste container encaminha /api para
 # a API, o que dispensa CORS (README, seção 5).
 ARG VITE_API_URL=""
-ARG VITE_MS_TENANT_ID=""
-ARG VITE_MS_CLIENT_ID=""
-ENV VITE_API_URL=$VITE_API_URL \
-    VITE_MS_TENANT_ID=$VITE_MS_TENANT_ID \
-    VITE_MS_CLIENT_ID=$VITE_MS_CLIENT_ID
+ENV VITE_API_URL=$VITE_API_URL
 
 RUN npm run build
 

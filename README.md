@@ -101,7 +101,7 @@ npm run dev             # http://localhost:5173
 
 Se algo não subir, os casos comuns são: PostgreSQL parado ou credencial diferente
 do `DATABASE_URL`; `JWT_SECRET` ausente (a API recusa subir sem ele); só uma das
-duas variáveis `MS_*` definida (ver [seção 4.3](#43-quando-algo-não-funciona)); e,
+parte das três variáveis `MS_*` definida (ver [seção 4.3](#43-quando-algo-não-funciona)); e,
 no Windows corporativo, o antivírus bloqueando binários novos — o que o item
 *Máquinas com antivírus corporativo restritivo*, logo abaixo, explica.
 
@@ -205,45 +205,54 @@ Em **entra.microsoft.com** → *Identity* → *Applications* → *App registrati
 | :--- | :--- | :--- |
 | Name | `Synergy` | aparece na tela de consentimento |
 | Supported account types | **single tenant** (só este diretório) | é o que impede conta Microsoft de fora da organização |
-| Redirect URI | plataforma **Single-page application (SPA)** + `http://localhost:5173` | precisa ser SPA, não "Web": é o que habilita Authorization Code + PKCE |
+| Redirect URI | plataforma **Web** + a raiz do app (`https://synergy.apps.db1group.com`, `http://localhost:5173`) | a troca do código pelo token é feita pela API, com o client secret |
 
-Depois de criar, a página *Overview* mostra os dois valores que a aplicação usa:
-**Application (client) ID** e **Directory (tenant) ID**. Em *Authentication*, acrescente a
-URL de produção como segundo redirect URI. Em *Token configuration*, vale adicionar o claim
-opcional **`email`** — sem ele o Entra pode não enviar o e-mail, e a API cai no
+Depois de criar, a página *Overview* mostra os dois IDs que a aplicação usa:
+**Application (client) ID** e **Directory (tenant) ID**. Em *Certificates & secrets*, gere um
+**client secret** (o valor só aparece uma vez). Em *Token configuration*, vale adicionar o
+claim opcional **`email`** — sem ele o Entra pode não enviar o e-mail, e a API cai no
 `preferred_username` (que num tenant corporativo é o mesmo endereço).
 
 Não marque as caixas de *implicit grant* ("Access tokens"/"ID tokens"): são de um fluxo
-antigo e desnecessárias com plataforma SPA. O aplicativo usa apenas `openid`, `profile` e
-`email` — **não acessa o Microsoft Graph**, então não lê e-mail, arquivo ou calendário de
-ninguém.
+antigo. O aplicativo usa apenas `openid`, `profile` e `email` — **não acessa o Microsoft
+Graph**, então não lê e-mail, arquivo ou calendário de ninguém.
+
+O fluxo, de ponta a ponta:
+
+1. o botão leva a página ao login da Microsoft (Authorization Code + PKCE);
+2. a Microsoft devolve a pessoa à raiz do app com um código de uso único;
+3. o front entrega o código à API (`POST /api/v1/auth/microsoft`);
+4. a API troca o código pelo ID token **com o secret**, valida o token (assinatura, emissor,
+   client ID, tenant e validade), confere o cadastro pelo e-mail e devolve a sessão.
 
 ### 4.2. Configuração
 
-Os dois GUIDs **não são segredo**: o navegador precisa deles para abrir o login. Neste fluxo
-não existe client secret.
+Tudo fica no ambiente da **API** (em produção, no `.env` da raiz que vai no pacote):
 
-**Só a API precisa deles.** O front os busca em `GET /api/v1/auth/config` ao abrir a tela de
-login, então basta definir `MS_TENANT_ID` e `MS_CLIENT_ID` no ambiente da API (em produção, no
-`.env` da raiz que vai no pacote). Não dependem do build do front: o portal de deploy não
-repassa variáveis ao build, e era por isso que o botão não aparecia em produção.
+| Variável | Segredo? |
+| :--- | :--- |
+| `MS_TENANT_ID` | não — o front a recebe em `GET /api/v1/auth/config` |
+| `MS_CLIENT_ID` | não — idem |
+| `MS_CLIENT_SECRET` | **sim** — nunca sai da API e nunca vai para o git; expira, e precisa ser renovado no Entra |
+
+As três vão juntas: com só parte delas a API recusa subir. Nada depende do build do front.
 
 ```powershell
 # Backend (apps/api) — no shell, antes de .\scripts\dev.ps1
 $env:MS_TENANT_ID = '<Directory (tenant) ID>'
 $env:MS_CLIENT_ID = '<Application (client) ID>'
+$env:MS_CLIENT_SECRET = '<valor do client secret>'
 ```
-
-`VITE_MS_TENANT_ID`/`VITE_MS_CLIENT_ID` no `.env` de `apps/web` continuam aceitas e têm
-precedência sobre a API — mas, se usadas, precisam ser **iguais** às da API: o token é emitido
-*para* aquele client ID, e a API recusa token emitido para outro aplicativo.
 
 ### 4.3. Quando algo não funciona
 
 | Sintoma | Causa provável |
 | :--- | :--- |
-| A API não sobe, reclamando de `MS_TENANT_ID` | só uma das duas variáveis foi definida, ou veio o nome do domínio no lugar do Directory ID (GUID) |
-| O botão não aparece | `MS_TENANT_ID`/`MS_CLIENT_ID` vazias no ambiente da API — confira `GET /api/v1/auth/config`: `"microsoft": null` é SSO desligado |
+| A API não sobe, reclamando de `MS_TENANT_ID` | só parte das três variáveis foi definida, ou veio o nome do domínio no lugar do Directory ID (GUID) |
+| O botão não aparece | variáveis `MS_*` vazias no ambiente da API — confira `GET /api/v1/auth/config`: `"microsoft": null` é SSO desligado |
+| "a Microsoft recusou o login (AADSTS7000215)" | client secret errado ou expirado — gere outro no Entra e atualize `MS_CLIENT_SECRET` |
+| "a Microsoft recusou o login (AADSTS50011)" | o endereço do app não está entre os redirect URIs do app registration |
+| "o login com a Microsoft expirou ou foi iniciado em outra aba" | a volta da Microsoft não corresponde ao login desta aba — basta tentar de novo |
 | "não há cadastro no Synergy para *e-mail*" | funcionou como esperado: falta o Admin cadastrar aquele e-mail |
 | "esta conta Microsoft não pertence à organização configurada" | login com conta de outro tenant (ou conta pessoal) |
 | "o login com a Microsoft não pôde ser validado" | client ID divergente entre front e API, ou app registration alterado |
@@ -339,6 +348,7 @@ regra de *rewrite* (IIS).
 | `CORS_ALLOWED_ORIGINS` | só o domínio real do frontend; desnecessário se a API estiver atrás do mesmo domínio |
 | `API_PORT` | a porta que o proxy encaminha |
 | `MS_TENANT_ID` / `MS_CLIENT_ID` | opcionais e não secretas; o front as lê da API (`/auth/config`), e o redirect URI de produção tem que estar no app registration |
+| `MS_CLIENT_SECRET` | **secreta**; obrigatória junto com as duas acima; tem data de expiração no Entra |
 
 As migrations são aplicadas automaticamente na subida da API, então o deploy não tem
 passo manual de banco. Rode `./cmd/seed` uma única vez, para criar o Admin inicial.
@@ -441,12 +451,9 @@ seed termina com sucesso, e o front só depois que a API responde ao healthcheck
 
 ### SSO da Microsoft no Docker
 
-Preencha `MS_TENANT_ID` e `MS_CLIENT_ID` no `.env`: eles chegam à API como
-variável de ambiente e ao front como argumento de build. Acrescente
-`http://localhost:8080` aos redirect URIs do app registration.
-
-Lembre que **as variáveis do Vite são resolvidas no build**: mudar o `.env`
-depois exige `docker compose up --build web`, não um simples restart.
+Preencha `MS_TENANT_ID`, `MS_CLIENT_ID` e `MS_CLIENT_SECRET` no `.env`: eles
+chegam à API como variáveis de ambiente, e o front lê o que precisa da API.
+Acrescente `http://localhost:8080` aos redirect URIs do app registration.
 
 ### Comandos do dia a dia
 

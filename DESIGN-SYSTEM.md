@@ -104,7 +104,7 @@ Padrão usado no Radar, aplicável a qualquer tela densa.
 - **Botão "Entrar com Microsoft":** variante `ghost` (neutra), largura total, com a **marca da Microsoft em SVG inline** — os quatro quadrados nas cores oficiais (`#f25022`, `#7fba00`, `#00a4ef`, `#ffb900`).
   > **Exceção deliberada à diretriz de ícones:** este é o único lugar que não usa Material Symbols. As diretrizes de marca da Microsoft pedem o logotipo no botão de entrada — é o que faz a pessoa reconhecer para onde vai — e não existe logotipo de marca no Material Symbols. Não troque por um ícone genérico.
 - **Erros separados:** a falha do login por senha aparece dentro do formulário; a do SSO, abaixo do botão do SSO. Cada mensagem fica junto do que falhou.
-- **O botão do SSO só existe se estiver configurado** (`VITE_MS_TENANT_ID` e `VITE_MS_CLIENT_ID`): sem isso, a tela é apenas o formulário.
+- **O botão do SSO só existe se estiver configurado** (variáveis `MS_*` na API, lidas pelo front em `/api/v1/auth/config`): sem isso, a tela é apenas o formulário.
 
 ### 4.6. Tabelas de Gestão (RBAC / Usuários / Teams)
 - **Cabeçalho de Tabela:** Texto em maiúsculo, espaçamento organizado.

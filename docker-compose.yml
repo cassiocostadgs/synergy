@@ -61,9 +61,10 @@ services:
       # Vazio de propósito: o front é servido pela mesma origem (o nginx faz o
       # proxy de /api), então não há requisição entre origens para liberar.
       CORS_ALLOWED_ORIGINS: ${CORS_ALLOWED_ORIGINS:-}
-      # SSO da Microsoft (opcional). Sem as duas, a API sobe só com senha.
+      # SSO da Microsoft (opcional). Sem as três, a API sobe só com senha.
       MS_TENANT_ID: ${MS_TENANT_ID:-}
       MS_CLIENT_ID: ${MS_CLIENT_ID:-}
+      MS_CLIENT_SECRET: ${MS_CLIENT_SECRET:-}
     depends_on:
       postgres:
         condition: service_healthy
@@ -78,10 +79,6 @@ services:
         # Vazia = mesma origem. Trocar por uma URL externa exige configurar
         # CORS_ALLOWED_ORIGINS na API.
         VITE_API_URL: ""
-        # Precisam ser os MESMOS valores da API: o token é emitido para aquele
-        # client id, e a API recusa token emitido para outro aplicativo.
-        VITE_MS_TENANT_ID: ${MS_TENANT_ID:-}
-        VITE_MS_CLIENT_ID: ${MS_CLIENT_ID:-}
     ports:
       - "${WEB_PORT:-8080}:80"
     depends_on:
